@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Experiment outputs
+results/*
+!results/.gitkeep
+wandb/
+runs/
+*.pt
+*.pth
+checkpoints/
+
+# Kaggle
+kaggle.json
+kaggle/**/output/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+desktop.ini
+Thumbs.db
