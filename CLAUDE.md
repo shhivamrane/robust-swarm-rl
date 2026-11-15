@@ -19,7 +19,8 @@ The full literature review, threat parameters with sources, and milestone prompt
 ## Constraints
 
 - **Compute:** Kaggle free tier via the Kaggle CLI. CPU sessions, ~4 vCPU, 12 h hard limit, **one seed per kernel**. No local GPU. PyBullet gains nothing from a GPU.
-- **Python 3.10 exactly.** PyBullet has no prebuilt wheels above 3.10.
+- **Python ≥ 3.12** (3.13 locally). RESEARCH.md says 3.10, but that is out of date: gym-pybullet-drones (pinned to commit `410c239`) now requires ≥ 3.12. PyBullet has no wheel for 3.12+, so pip compiles it, with gcc on Kaggle/Linux and MSVC Build Tools on Windows. M3 builds the wheel once on Kaggle and stores it as a Dataset.
+- **Keep the venv outside OneDrive** (default `~/.venvs/robust-swarm-rl`). The repo lives in a OneDrive-synced folder, and syncing a venv makes pip crawl.
 - **PPO:** CleanRL-style single-file PyTorch (`src/swarm_robust/algos/ppo.py`), so attacks and regularisers can be injected easily. SB3 only for sanity-checking baselines.
 - **Logging:** Weights & Biases, project `swarm-robust`; fall back to offline mode when `WANDB_API_KEY` is not set.
 - **Seeds:** 5 seeds per config. Report mean ± std and median/IQR; call results preliminary.
@@ -64,16 +65,17 @@ robust-swarm-rl/
 
 ## How to run
 
-### Locally (Windows / Linux, Python 3.10)
+### Locally (Windows / Linux, Python ≥ 3.12)
 
 ```bash
-py -3.10 -m venv .venv            # Linux/macOS: python3.10 -m venv .venv
-source .venv/Scripts/activate     # Linux/macOS: source .venv/bin/activate
-pip install -e ".[dev]"
-bash scripts/setup_env.sh         # added in M1: installs gym-pybullet-drones from GitHub
+bash scripts/setup_env.sh                          # venv at ~/.venvs/robust-swarm-rl, compiles PyBullet
+source ~/.venvs/robust-swarm-rl/Scripts/activate   # Linux/macOS: .../bin/activate
 pytest
+python scripts/benchmark_speed.py --smoke          # env throughput
 python scripts/train.py --env pybullet --n-drones 2 --seed 0 --defence none --smoke   # from M2
 ```
+
+Envs are created with `swarm_robust.envs.make_env("pybullet" | "mpe", n_agents=N)`. The observation layout is in `docs/obs_layout.md`. The PyBullet env uses the `VEL` action type by default (see the decisions log in PLAN.md).
 
 ### On Kaggle (from M3)
 

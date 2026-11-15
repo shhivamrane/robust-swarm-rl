@@ -1,39 +1,35 @@
 # PLAN.md
 
-Five-week build plan, starting **Sun 29 Nov 2026**. Derived from [RESEARCH.md](RESEARCH.md). Tick boxes as work is finished (see CLAUDE.md).
+Build plan derived from [RESEARCH.md](RESEARCH.md). Self-paced: milestones are done in order with no fixed dates (the five-week schedule in RESEARCH.md is not binding). Tick boxes as work is finished (see CLAUDE.md).
 
-| Week | Dates | Milestones |
-|---|---|---|
-| W1 | 29 Nov – 5 Dec | M1, M2, M3 |
-| W2 | 6 – 12 Dec | M4 (baseline 5-seed runs going on Kaggle in parallel) |
-| W3 | 13 – 19 Dec | M5 |
-| W4 | 20 – 26 Dec | M6 |
-| W5 | 27 Dec – 2 Jan | M7, M8 |
+Order: M1 → M2 → M3 → M4 (baseline 5-seed runs can train on Kaggle meanwhile) → M5 → M6 → M7 → M8.
 
 **Gates.** M1 decides the testbed: if PyBullet gives under ~2M env steps per 12 h Kaggle session for 2 drones, the full sweep moves to MPE `simple_spread` and PyBullet is kept for a smaller confirmation run plus GIFs. M3's Kaggle smoke test must pass before any multi-seed launch.
 
-## M0 — Kickoff (done before W1)
+## M0 — Kickoff
 
 - [x] CLAUDE.md, PLAN.md, README stub
 - [x] Repo skeleton, pyproject.toml, .gitignore
 - [x] git init + first commit
 
-## M1 — Environment setup + speed benchmark (W1)
+## M1 — Environment setup + speed benchmark
 
 Tasks
-- [ ] `scripts/setup_env.sh`: install gym-pybullet-drones (learnsyslab, from GitHub) into Python 3.10, plus CPU torch, wandb, gymnasium, numpy, matplotlib, imageio, pytest
-- [ ] `envs/swarm_env.py`: wrapper over the multi-drone hover aviary, N = 2 (configurable up to 4), kinematic obs, per-agent obs slices, optional neighbour relative positions
-- [ ] Explicit obs-index map (own GPS position, own velocity, neighbour positions) in a docstring and `docs/obs_layout.md`
-- [ ] `obs_perturbation(obs, info, t) -> obs` hook, identity by default; reward/termination use true state
-- [ ] `scripts/benchmark_speed.py`: steps/sec for N ∈ {2,3,4} × {1, 4} vector envs, policy forward cost; table + `results/benchmark.json` + "steps per 12 h session" estimate
-- [ ] `envs/mpe_env.py`: PettingZoo MPE `simple_spread` with the same interface
-- [ ] `tests/test_env.py`: shapes, hook applied, reward unaffected by perturbation
+- [x] `scripts/setup_env.sh`: install gym-pybullet-drones (learnsyslab, from GitHub, pinned commit) into Python ≥ 3.12, plus CPU torch, wandb, gymnasium, numpy, matplotlib, imageio, pytest
+- [x] `envs/swarm_env.py`: wrapper over the multi-drone hover aviary, N = 2 (configurable up to 4), kinematic obs, per-agent obs slices, optional neighbour positions (absolute broadcast frame; see decisions log)
+- [x] Explicit obs-index map (own GPS position, own velocity, neighbour positions) in a docstring and `docs/obs_layout.md`
+- [x] `obs_perturbation(obs, info, t) -> obs` hook, identity by default; reward/termination use true state
+- [x] `scripts/benchmark_speed.py`: steps/sec for N ∈ {2,3,4} × {1, 4} vector envs, policy forward cost; table + `results/benchmark.json` + "steps per 12 h session" estimate
+- [x] `envs/mpe_env.py`: MPE `simple_spread` (Farama `mpe2`) with the same interface
+- [x] `tests/test_env.py`: shapes, hook applied, reward unaffected by perturbation, layout matches true state, seeded reset; plus PyBullet flyability (scripted controller reaches targets) and spoof-drift (+0.3 m GPS offset → ~0.3 m true drift, other drone unaffected)
 
 Acceptance
-- [ ] `pytest` passes locally
-- [ ] Benchmark table produced; **testbed decision (PyBullet vs MPE) recorded here**
+- [x] `pytest` passes locally
+- [x] Benchmark table produced; **testbed decision (PyBullet vs MPE) recorded here**
 
-## M2 — Baseline PPO (W1)
+**Result (21 tests pass; benchmark in `docs/benchmark_local.md`):** PyBullet, 2 drones, ≈ 8.5 M env steps / 12 h with one env and ≈ 22 M with 4 subprocess envs on the laptop (noisy, P/E cores). That is well above the ~2 M gate even allowing for a slower Kaggle CPU and PPO overhead. **Decision: PyBullet is the primary testbed**, starting at N = 2, with N = 3–4 also affordable. MPE remains the fallback/debug env. Re-measure on Kaggle in M3.
+
+## M2 — Baseline PPO
 
 Tasks
 - [ ] `algos/ppo.py`: CleanRL-style continuous PPO, parameter sharing across drones, optional centralised value
@@ -47,7 +43,7 @@ Acceptance
 - [ ] `--smoke` run completes in < 2 min
 - [ ] ~200k-step 2-drone run shows increasing return; hyperparameters chosen to match M1 throughput
 
-## M3 — Kaggle pipeline + smoke test (W1, may spill into W2)
+## M3 — Kaggle pipeline + smoke test
 
 Tasks
 - [ ] `kaggle/build_wheel/`: kernel building the PyBullet + gym-pybullet-drones wheel; instructions to publish as a private Dataset
@@ -59,7 +55,7 @@ Acceptance
 - [ ] 2-minute `--smoke` kernel runs on Kaggle and produces expected output files
 - [ ] 5 seeds × vanilla PPO (2 drones) launched with a step budget that fits in ~10 h
 
-## M4 — Attack library + detector (W2)
+## M4 — Attack library + detector
 
 Tasks
 - [ ] Common interface: `reset(episode_seed)`, `__call__(obs_true, info, t, policy) -> obs_perturbed`, `targets ∈ {"one","all"}`
@@ -77,7 +73,7 @@ Acceptance
 - [ ] All tests pass
 - [ ] Vulnerability table for the vanilla baseline across all attacks
 
-## M5 — Defences (W3)
+## M5 — Defences
 
 Tasks
 - [ ] `noise`: Gaussian obs augmentation (σ configurable)
@@ -91,7 +87,7 @@ Acceptance
 - [ ] Each defence passes `--smoke`
 - [ ] 5 seeds × each defence launched on Kaggle (or exact commands given) and fitting in CPU sessions
 
-## M6 — Evaluation sweep (W4)
+## M6 — Evaluation sweep
 
 Tasks
 - [ ] `configs/eval_sweep.yaml`: defences × 5 seeds × attacks {none, gaussian, fgsm, pgd ε-grid, gps_step, gps_ramp rate {0.05,0.2,0.5,1,2} × cap {10,30,60} × {constant, backloaded}, rigid_shift, byzantine} × targets {one, all}, 50 episodes each, unseen attack seeds
@@ -104,7 +100,7 @@ Acceptance
 - [ ] Headline table printed
 - [ ] Plain verdict on H1, H2, H3: supported / unsupported / inconclusive
 
-## M7 — Figures + GIFs (W5)
+## M7 — Figures + GIFs
 
 Tasks
 - [ ] Return/success vs PGD ε per defence
@@ -118,7 +114,7 @@ Tasks
 Acceptance
 - [ ] Figures in `figures/` as PDF + PNG, colour-blind-safe, consistent defence colours, CIs shown
 
-## M8 — README + report (W5)
+## M8 — README + report
 
 Tasks
 - [ ] README rewrite: TL;DR + headline, GIF, motivation, threat-model table with sources, method, results, limitations, reproduction commands, citations
@@ -133,3 +129,10 @@ Acceptance
 ## Decisions log
 
 - 2026-11-16: `Research.md` renamed to `RESEARCH.md` so references work on case-sensitive filesystems (Kaggle/Linux).
+- 2026-11-16: Dropped the calendar schedule; milestones are self-paced.
+- 2026-11-16 (M1): **Python ≥ 3.12, not 3.10.** gym-pybullet-drones main requires ≥ 3.12 (since `d01d268`). It is pinned to `410c239`. PyBullet 3.2.7 has wheels only for Linux cp≤3.11, so it is compiled from source (MSVC locally, gcc on Kaggle, wheel cached as a Kaggle Dataset in M3). Kaggle's Python version must be checked in the M3 smoke test.
+- 2026-11-16 (M1): **The PyBullet env uses the `VEL` action type.** Upstream `PID` takes an absolute waypoint, so a hover policy could ignore its observations and be trivially immune to spoofing. With `VEL`, the policy commands velocity from its GPS reading and the low-level controller uses the true state, which matches the "attacks act on the high-level observation" threat model in RESEARCH.md. Max speed is about 0.25 m/s (upstream `SPEED_LIMIT`).
+- 2026-11-16 (M1): The observation adds each drone's hover target (needed for parameter sharing) and neighbours' **absolute** broadcast positions, and drops the upstream action buffer. Layout is in `docs/obs_layout.md`.
+- 2026-11-16 (M1): Crash (out of bounds / tilt > 0.4 rad / pair distance < 0.1 m) sets `terminated`; timeout sets `truncated`. Start line spacing is 0.5 m and every target is at z = 1.0 m, so horizontal drift brings drones closer to each other.
+- 2026-11-16 (M1): MPE fallback uses Farama `mpe2` (MPE left PettingZoo in 1.25). Its relative slices are computed from the true position, so GPS attacks on MPE must shift them explicitly.
+- Open (M4): ramp caps of 10–60 m don't fit a 4 m arena over an 8 s episode. Rescale the caps or enlarge the arena and lengthen episodes, and record the choice.

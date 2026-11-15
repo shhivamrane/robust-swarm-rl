@@ -7,11 +7,12 @@ name = "swarm-robust"
 version = "0.0.1"
 description = "Does l_inf robustness protect drone swarms from realistic GPS spoofing? A threat-model mismatch study."
 readme = "README.md"
-requires-python = ">=3.10,<3.11"
+# gym-pybullet-drones (pinned below) requires Python >= 3.12 since upstream commit d01d268.
+requires-python = ">=3.12"
 license = { text = "MIT" }
 dependencies = [
-    "numpy>=1.24,<2.0",
-    "gymnasium>=0.29",
+    "numpy>=2.0",
+    "gymnasium>=1.0",
     "torch>=2.1",
     "wandb>=0.16",
     "pyyaml>=6.0",
@@ -20,11 +21,14 @@ dependencies = [
     "matplotlib>=3.7",
     "imageio>=2.31",
 ]
-# gym-pybullet-drones is installed from GitHub by scripts/setup_env.sh (M1),
-# because PyBullet needs Python 3.10 and is built from source on some platforms.
 
 [project.optional-dependencies]
-mpe = ["pettingzoo[mpe]>=1.24"]
+# PyBullet has no wheels above Python 3.11, so pip compiles it: needs gcc on Linux/Kaggle,
+# MSVC Build Tools on Windows. Pinned to an exact upstream commit for reproducibility.
+pybullet = [
+    "gym-pybullet-drones @ git+https://github.com/learnsyslab/gym-pybullet-drones.git@410c2395947fb850cfcdf7a2b7f17be0eac44a7e",
+]
+mpe = ["mpe2>=1.1"]
 dev = ["pytest>=7.4", "ruff>=0.4"]
 
 [tool.setuptools.packages.find]
@@ -33,7 +37,8 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+filterwarnings = ["ignore:.*precision lowered by casting to float32:UserWarning"]
 
 [tool.ruff]
-line-length = 100
-target-version = "py310"
+line-length = 110
+target-version = "py312"
