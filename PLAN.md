@@ -61,7 +61,7 @@ Tasks
 
 Acceptance
 - [x] 2-minute `--smoke` kernel runs on Kaggle and produces expected output files
-- [ ] 5 seeds × vanilla PPO (2 drones) launched with a step budget that fits in ~10 h
+- [x] 5 seeds × vanilla PPO (2 drones) launched with a step budget that fits in ~10 h (3M steps, est. 2–2.5 h each; `configs/baseline.yaml`, kernels `sr-baseline-pybullet-n2-none-s{0..4}`, all 5 running concurrently on 2026-11-16)
 
 **Result (smoke gate passed, 2026-11-16):** `sr-build-wheel` built the cp313 PyBullet wheel on Kaggle in about 4 min. The smoke kernel `sr-smoke-pybullet-n2-none-s0` then finished with status `complete`: setup 45 s with the prebuilt wheels, benchmark 133 s, training 17 s, return code 0. `kaggle_fetch.py` brought back `checkpoints/{latest,final}.pt`, `progress.csv`, `eval.json`, `status.json` (complete) and `config.json`, plus `kaggle/{benchmark.json, kernel_info.json, *.log}`. W&B ran offline because no secret was attached. Before Kaggle, both kernels were rehearsed end to end in WSL Linux (`SR_KAGGLE_ROOT`); that caught a missing `uv venv --clear` and a missing compiler check. Kaggle speed (`docs/benchmark_kaggle.md`): 2 drones × 4 envs ≈ 734 raw env steps/s (≈ 32M per 12 h), about 1.4× the laptop and far above the M1 gate. Estimated PPO speed is about 400 steps/s, so the baseline budget stays at 3M steps (≈ 2–2.5 h per seed).
 
