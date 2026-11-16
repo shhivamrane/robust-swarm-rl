@@ -75,9 +75,11 @@ python scripts/benchmark_speed.py --smoke          # env throughput
 python scripts/train.py --env pybullet --n-drones 2 --seed 0 --defence none --smoke   # < 1 min
 python scripts/train.py --env pybullet --n-drones 2 --seed 0 --total-steps 200000     # ~12 min locally
 python scripts/train.py ... --resume          # continue from results/runs/<run>/checkpoints/latest.pt
+python scripts/attack_eval.py --smoke                                               # attack + detector pipeline, < 1 min
+python scripts/attack_eval.py --runs results/runs/<run> --attacks configs/attacks_m4.yaml --episodes 20 --name <name>
 ```
 
-Envs are created with `swarm_robust.envs.make_env("pybullet" | "mpe", n_agents=N)`. The observation layout is in `docs/obs_layout.md`. The PyBullet env takes a 3-D velocity action and uses an `exp` distance reward (see the decisions log in PLAN.md). Env settings can be overridden with `--env-kwargs '{"reward_type": "upstream"}'`. Trained policies load with `swarm_robust.algos.ppo.load_policy(ckpt_dir)`, and `swarm_robust.eval.rollout.evaluate` runs them, optionally under an attack.
+Attacks: `swarm_robust.attacks.make_attack(name, **params)`, with the interface, design choices and scale decision in `docs/attacks.md`. Outputs go to `results/attack_eval/<name>/` (`episodes.csv`, `summary.md`). Envs are created with `swarm_robust.envs.make_env("pybullet" | "mpe", n_agents=N)`. The observation layout is in `docs/obs_layout.md`. The PyBullet env takes a 3-D velocity action and uses an `exp` distance reward (see the decisions log in PLAN.md). Env settings can be overridden with `--env-kwargs '{"reward_type": "upstream"}'`. Trained policies load with `swarm_robust.algos.ppo.load_policy(ckpt_dir)`, and `swarm_robust.eval.rollout.evaluate` runs them, optionally under an attack.
 
 ### On Kaggle (from M3)
 

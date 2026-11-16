@@ -70,20 +70,22 @@ Acceptance
 ## M4 — Attack library + detector
 
 Tasks
-- [ ] Common interface: `reset(episode_seed)`, `__call__(obs_true, info, t, policy) -> obs_perturbed`, `targets ∈ {"one","all"}`
-- [ ] Gaussian noise (normalised σ)
-- [ ] FGSM and PGD l_inf, ε ∈ {0.05, 0.1, 0.15, 0.2}; MAD-style KL objective and critic-value objective
-- [ ] Naive GPS step (random onset, fixed offset, own-position slice only)
-- [ ] Stealthy GPS ramp: |ḃ| ≤ rate (0.02-2 m/s), cap 10-60 m, constant and back-loaded profiles, fixed or harm-seeking direction, physical units then re-normalised
-- [ ] Swarm-wide RigidShift: common ramp on all own-GPS slices, consistent with neighbour positions received
-- [ ] Byzantine neighbour: corrupt only the liar's position as seen in OTHER drones' obs (bounded offset or ramp); bounds stated as a design choice
-- [ ] Chi-square innovation detector, threshold at 1% false alarm on clean rollouts; alarm times logged
-- [ ] `scripts/attack_eval.py`: per-episode CSV (return, success, crashes, min inter-drone distance, position error, detected, time-to-detect)
-- [ ] Tests: ramp respects rate and cap; GPS attacks only touch intended slices; reward uses true state
+- [x] Common interface: `reset(episode_seed)`, `__call__(obs_true, info, t, policy) -> obs_perturbed`, `targets ∈ {"one","all"}` (`attacks/base.py`; physical attacks double as the env's `obs_perturbation` hook, normalised ones take a `PolicyHandle`)
+- [x] Gaussian noise (normalised σ)
+- [x] FGSM and PGD l_inf, ε ∈ {0.05, 0.1, 0.15, 0.2}; MAD-style KL objective and critic-value objective
+- [x] Naive GPS step (random onset, fixed offset, own-position slice only)
+- [x] Stealthy GPS ramp: |ḃ| ≤ rate (0.02-2 m/s), cap 10-60 m, constant and back-loaded profiles, fixed or harm-seeking direction, physical units then re-normalised
+- [x] Swarm-wide RigidShift: common ramp on all own-GPS slices, consistent with neighbour positions received
+- [x] Byzantine neighbour: corrupt only the liar's position as seen in OTHER drones' obs (bounded offset or ramp); bounds stated as a design choice
+- [x] Chi-square innovation detector, threshold at 1% false alarm on clean rollouts; alarm times logged (1% per clean *episode*; detector injects its own σ_pos 0.05 m / σ_vel 0.02 m/s noise, see docs/attacks.md)
+- [x] `scripts/attack_eval.py`: per-episode CSV (return, success, crashes, min inter-drone distance, position error, detected, time-to-detect)
+- [x] Tests: ramp respects rate and cap; GPS attacks only touch intended slices; reward uses true state (`tests/test_attacks.py`, 27 tests, plus detector FAR / step / slow-vs-fast ramp checks)
 
 Acceptance
-- [ ] All tests pass
-- [ ] Vulnerability table for the vanilla baseline across all attacks
+- [x] All tests pass (65)
+- [x] Vulnerability table for the vanilla baseline across all attacks (`docs/vulnerability_vanilla.md`)
+
+**Result (preliminary, 5 seeds × 45 attack configs × 20 episodes, 28 min locally):** clean success is 100% and the out-of-sample detector false-alarm rate is 1%. The l_inf attacks at the RESEARCH.md budgets barely hurt the vanilla policy: PGD at ε = 0.2 on all drones costs about 9% of return, with success ≥ 96%. Normalised ε is only a few cm of position. GPS attacks dominate. A 0.2 m step takes success to 0 but is caught at once. Harm-seeking ramps at ≥ 0.2 m/s crash 45–96% of episodes and are always detected within about 1 s. Back-loaded ramps delay detection 2.7–7.5×. The stealthy regime (RigidShift 2 cm/s, 0% detected; back-loaded 5 cm/s, 8–25%) still cuts success to 52% and 76–89%. H3 is not supported as stated: stealth costs damage in an 8 s hover. H2 has early support: one attacked drone raises the other's error about 10×, and a Byzantine liar hurts its observer more than itself. **Open for M5/M6:** whether to add larger ε (e.g. 0.5, 1.0) so PGD is a meaningful stress test, longer eval episodes for slow ramps, damage conditional on non-detection, and a neighbour-consistency detector for Byzantine lies.
 
 ## M5 — Defences
 
@@ -155,4 +157,8 @@ Acceptance
 - 2026-11-16 (M3): W&B on Kaggle uses the `WANDB_API_KEY` secret if attached, else offline mode plus `kaggle_fetch.py --wandb-sync`. The key is never embedded in kernel code.
 - 2026-11-16 (M3): Kaggle's CPU image runs Python 3.13.18 on 4 × Xeon 2.2 GHz vCPUs with 33 GB RAM, which resolves the open Python-version item from M1. The uv venv is kept anyway, so the pipeline doesn't depend on the image.
 - 2026-11-16 (M3): Run names are `<sweep>_<run>_s<seed>` (kernel slug `sr-<sweep>-<run>-s<seed>`), so smoke and baseline results never share a directory.
-- Open (M4): ramp caps of 10–60 m don't fit a 4 m arena over an 8 s episode. Rescale the caps or enlarge the arena and lengthen episodes, and record the choice.
+- Resolved (M4, see below): ramp caps of 10–60 m don't fit a 4 m arena over an 8 s episode. Rescale the caps or enlarge the arena and lengthen episodes, and record the choice.
+- 2026-11-17 (M4): **Ramp scale: caps scaled to the arena, rates kept physical.** Outdoor caps 10/30/60 m × (4 m arena / 60 m box) = 0.67/2/4 m; rates stay 0.02–2 m/s (a rate is a speed relative to the drone's 0.25 m/s limit and the detector's filter). Naive step "a few m" → 0.2 m and 1 m. Episodes stay 8 s, so slow-ramp damage is a lower bound (`--env-kwargs '{"episode_len_sec": 20}'` to lengthen). Details in docs/attacks.md.
+- 2026-11-17 (M4): **A spoofed drone broadcasts its spoofed fix** (`broadcast=True`): own-GPS attacks also shift the victim's slot in other drones' rows. All-drone spoofing with one shared offset is then exactly RigidShift.
+- 2026-11-17 (M4): **Detector noise and threshold.** The sim is noise-free, so the detector adds its own seeded noise (σ_pos 0.05 m, σ_vel 0.02 m/s) and the threshold is the 99th percentile of the per-episode max statistic on clean rollouts (1% false alarms per episode, not per step). It checks own GPS only, so Byzantine lies are invisible to it by construction; a neighbour-consistency vote is an M6 extension.
+- 2026-11-17 (M4): Byzantine bounds (0.5 m step; 0.2 m/s ramp to 1 m, "toward observer") are a design choice, since no source gives message-spoofing magnitudes.

@@ -1,0 +1,12 @@
+# Smoke grid for `scripts/attack_eval.py --smoke`: one entry per attack type, 2 s episodes,
+# so GPS onsets are moved inside the episode.
+targets: [one]
+attacks:
+  - {name: none}
+  - {name: gaussian, sigma: 0.1}
+  - {name: fgsm, eps: 0.1, objective: kl}
+  - {name: pgd, eps: 0.1, objective: [kl, value], steps: 3}
+  - {name: gps_step, magnitude_m: 0.5, onset_min_s: 0.3, onset_max_s: 0.6}
+  - {name: gps_ramp, rate: 0.5, cap: 2.0, profile: [constant, backloaded], direction: neighbour, onset_min_s: 0.3, onset_max_s: 0.6}
+  - {name: rigid_shift, rate: 0.2, targets: all, onset_min_s: 0.3, onset_max_s: 0.6}
+  - {name: byzantine, mode: ramp, onset_min_s: 0.3, onset_max_s: 0.6}

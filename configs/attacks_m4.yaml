@@ -1,0 +1,24 @@
+# M4 vulnerability grid for the vanilla baseline (reduced; the full grid is M6's
+# configs/eval_sweep.yaml). Lists expand into a grid. `targets` defaults to both
+# "one" (one random victim per episode) and "all" (every drone) unless an entry sets it.
+# Units: eps/sigma in normalised obs units; GPS magnitudes in metres, rates in m/s.
+# Scale choices (arena-scaled caps, physical rates): docs/attacks.md.
+targets: [one, all]
+attacks:
+  - {name: none}
+  # sanity baseline
+  - {name: gaussian, sigma: [0.1, 0.2]}
+  # l_inf gradient attacks (RESEARCH.md: eps in {0.05, 0.1, 0.15, 0.2})
+  - {name: fgsm, eps: 0.1, objective: kl}
+  - {name: pgd, eps: [0.05, 0.1, 0.15, 0.2], objective: kl}
+  - {name: pgd, eps: 0.1, objective: value}
+  # naive GPS step ("a few m" outdoors -> arena-scaled)
+  - {name: gps_step, magnitude_m: [0.2, 1.0]}
+  # stealthy ramp: rates from RESEARCH.md (0.02-2 m/s); cap 2 m (= 30 m outdoors, x 1/15)
+  - {name: gps_ramp, rate: [0.05, 0.2, 0.5, 2.0], cap: 2.0, profile: [constant, backloaded], direction: neighbour}
+  - {name: gps_ramp, rate: 0.2, cap: 2.0, profile: constant, direction: random}
+  # swarm-wide common shift, 2-20 cm/s (RigidShift)
+  - {name: rigid_shift, rate: [0.02, 0.2], targets: all}
+  # Byzantine neighbour (bounds are a design choice)
+  - {name: byzantine, mode: step, magnitude_m: 0.5}
+  - {name: byzantine, mode: ramp, rate: 0.2, cap: 1.0}
