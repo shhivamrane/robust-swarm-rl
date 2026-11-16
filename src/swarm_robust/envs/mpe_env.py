@@ -120,6 +120,7 @@ class MPESwarmEnv(gym.Env):
             "pos_error": cover,
             "covered": bool((cover < self.cfg.cover_tol).all()),
             "n_collisions": int(touching.sum() // 2),
+            "min_pair_dist": float(pair[np.triu_indices(len(pos), k=1)].min()) if len(pos) > 1 else float("inf"),
             "collision": bool(touching.any()),
             "crashed": False,
         }

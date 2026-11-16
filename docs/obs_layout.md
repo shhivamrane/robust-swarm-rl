@@ -24,6 +24,8 @@ How the GPS attacks map onto slices:
 - **RigidShift (swarm-wide common shift)**: add the same `b(t)` to every row's `own_pos` and every `neighbour_pos` slot. Relative geometry is unchanged and absolute position is wrong. This is why relative-only detectors miss it.
 - **Byzantine neighbour j**: add offset to `obs[i, neighbour_slot(i, j)]` for every `i ≠ j`. Drone `j`'s own row is untouched.
 
+Action (per drone): a 3-D velocity command `a ∈ [-1,1]³` meaning `v = 0.25 m/s × a` (‖a‖ clipped to 1). The low-level PID tracks it using the true state.
+
 Episode: 30 Hz control (`dt = 1/30` s), 8 s by default, i.e. 240 steps. Arena: |x|, |y| ≤ 2 m, z ≤ 2 m. Leaving the arena, tilting past 0.4 rad, or two drones within 0.1 m is a crash (`terminated`). All of these are configurable in `SwarmEnvConfig`.
 
 **Scale caveat for M4:** RESEARCH.md's ramp parameters (rate 0.02–2 m/s, cap 10–60 m) come from outdoor flights. With an 8 s episode in a 4 m arena, a 0.25 m/s ramp already moves a drone about 2 m. M4 must either rescale caps to the arena, or lengthen episodes and enlarge the arena, and state the choice in the report.

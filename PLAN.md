@@ -32,16 +32,22 @@ Acceptance
 ## M2 — Baseline PPO
 
 Tasks
-- [ ] `algos/ppo.py`: CleanRL-style continuous PPO, parameter sharing across drones, optional centralised value
-- [ ] Obs normalisation with saved running stats; both normalised and physical views available
-- [ ] Hooks: `perturb_fn` (rollout obs) and `extra_loss_fn(batch, policy)` (added to loss)
-- [ ] Checkpoint every K updates (model, normaliser, config, RNG state) + `--resume`
-- [ ] W&B logging (project `swarm-robust`, offline fallback): return, success rate, crashes, mean position error, SPS
-- [ ] `scripts/train.py --env {pybullet,mpe} --n-drones --total-steps --seed --defence none --smoke`
+- [x] `algos/ppo.py`: CleanRL-style continuous PPO, parameter sharing across drones, optional centralised value
+- [x] Obs normalisation with saved running stats; both normalised and physical views available
+- [x] Hooks: `perturb_fn` (rollout obs) and `extra_loss_fn(batch, policy)` (added to loss)
+- [x] Checkpoint every K updates (model, normaliser, config, RNG state) + `--resume`
+- [x] W&B logging (project `swarm-robust`, offline fallback): return, success rate, crashes, mean position error, SPS. Every run also writes `progress.csv`, which is the source for figures.
+- [x] `scripts/train.py --env {pybullet,mpe} --n-drones --total-steps --seed --defence none --smoke`
 
 Acceptance
-- [ ] `--smoke` run completes in < 2 min
-- [ ] ~200k-step 2-drone run shows increasing return; hyperparameters chosen to match M1 throughput
+- [x] `--smoke` run completes in < 2 min
+- [x] ~200k-step 2-drone run shows increasing return; hyperparameters chosen to match M1 throughput
+
+**Result.** `--smoke` takes about 25 s (PyBullet) or 40 s (MPE, including W&B offline init). 30 tests pass, covering normaliser, vector envs, hooks, checkpoint/resume, centralised critic and CLI. 200k-step 2-drone baseline (`results/runs/pybullet_n2_200k_s0`, ~12 min at ~285 steps/s with 4 envs): training return 24 → 250. Deterministic eval over 10 episodes: return 250.5, **0 crashes**, final position error **0.14 m**, minimum pair distance 0.30 m. A scripted P-controller scores 302 / 0.017 m, so PPO is at ~83% of that ceiling and still improving. Success (all drones within 0.1 m at the end) is still 0/10, so the baseline needs a longer run.
+
+Before the two fixes, the same 200k runs gave 0.54 m error with upstream's reward and 0.53 m with upstream's 4-D VEL action (runs kept under `results/runs/*upstreamreward*` and `*vel4*`).
+
+**Suggested hyperparameters for full runs (M3):** `--total-steps 3000000 --num-envs 4 --num-steps 512` (batch 2048 swarm steps = 4096 agent samples), 4 minibatches, 10 epochs, lr 3e-4 annealed, γ 0.99, λ 0.95, ent 0. At the local ~285 steps/s that is about 3 h. Expect 3–6 h on Kaggle's 4 vCPUs, which fits in one 12 h session with room for `--resume`. Re-time on Kaggle in M3 before fixing the budget.
 
 ## M3 — Kaggle pipeline + smoke test
 
@@ -135,4 +141,7 @@ Acceptance
 - 2026-11-16 (M1): The observation adds each drone's hover target (needed for parameter sharing) and neighbours' **absolute** broadcast positions, and drops the upstream action buffer. Layout is in `docs/obs_layout.md`.
 - 2026-11-16 (M1): Crash (out of bounds / tilt > 0.4 rad / pair distance < 0.1 m) sets `terminated`; timeout sets `truncated`. Start line spacing is 0.5 m and every target is at z = 1.0 m, so horizontal drift brings drones closer to each other.
 - 2026-11-16 (M1): MPE fallback uses Farama `mpe2` (MPE left PettingZoo in 1.25). Its relative slices are computed from the true position, so GPS attacks on MPE must shift them explicitly.
+- 2026-11-16 (M2): **Reward changed to `exp`: Σᵢ exp(−dᵢ/0.3 m).** Upstream's Σᵢ max(0, 2 − dᵢ⁴) is nearly flat within about 0.4 m, so a 200k-step PPO run settled about 0.54 m off target (0/10 successes). It would also hide attack damage, because a 0.3 m spoof-induced drift barely changes the return. The new reward stays positive, so crashing early still forfeits reward. Upstream's reward remains available via `--env-kwargs '{"reward_type": "upstream"}'`.
+- 2026-11-16 (M2): **The action is a plain 3-D velocity command**, v = 0.25 m/s × a with ‖a‖ clipped to 1, converted internally to upstream's (unit direction, |speed|) VEL format. With upstream's 4-D format, PPO kept commanding "up" and drifted off target after reaching it.
+- 2026-11-16 (M2): PPO design: parameter-shared actor and critic, team reward, per-agent advantages (optional centralised critic), timeout bootstrapping with γ·V(final obs), and a critic that always sees clean obs. A custom vector env replaces gymnasium.vector, which is too slow with our infos and hides the final obs. Normalised obs are clipped at ±10. This clip is part of the deployed policy, so M4 attacks pass through it.
 - Open (M4): ramp caps of 10–60 m don't fit a 4 m arena over an 8 s episode. Rescale the caps or enlarge the arena and lengthen episodes, and record the choice.

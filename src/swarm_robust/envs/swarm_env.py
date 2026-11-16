@@ -23,6 +23,9 @@ Design choices (deviations from upstream, see PLAN.md decisions log):
 
 * Action type defaults to ``VEL``: the policy commands a velocity from its (possibly
   spoofed) GPS reading and the low-level controller tracks it using the true state.
+  Our action is a plain 3-D command ``a`` with ``v = SPEED_LIMIT * a`` (``||a||`` clipped
+  to 1, SPEED_LIMIT ~= 0.25 m/s). Upstream's (direction, |magnitude|) 4-vector made hovering
+  hard to learn: PPO kept commanding "up" and drifted off target.
   Upstream's ``PID`` action is an absolute waypoint, which lets a hover policy ignore
   its observations entirely, so it would be trivially immune to spoofing.
 * The hover target is part of the observation, so one parameter-shared network can
@@ -33,8 +36,12 @@ Design choices (deviations from upstream, see PLAN.md decisions log):
 * ``terminated`` means a crash (out of bounds, over-tilted, or two drones closer than
   ``collision_dist``); ``truncated`` means the episode timed out.
 
-Reward is upstream's ``sum_i max(0, 2 - ||target_i - pos_i||^4)``, computed by the
-aviary from the true simulator state. The ``obs_perturbation`` hook only changes what
+Reward (``reward_type``, computed from the TRUE simulator state):
+* ``"exp"`` (default): ``sum_i exp(-d_i / reward_scale)`` with ``d_i = ||target_i - pos_i||``.
+  It is positive, so crashing early forfeits reward, and it keeps a gradient all the way to
+  the target.
+* ``"upstream"``: ``sum_i max(0, 2 - d_i^4)``. It is nearly flat within ~0.4 m of the target:
+  PPO trained on it settles ~0.5 m off target (see PLAN.md decisions log). The ``obs_perturbation`` hook only changes what
 the policy sees.
 """
 
@@ -66,6 +73,8 @@ class SwarmEnvConfig:
     ctrl_freq: int = 30
     pyb_freq: int = 240
     include_neighbours: bool = True
+    reward_type: str = "exp"  # "exp": sum_i exp(-d_i / reward_scale); "upstream": sum_i max(0, 2 - d_i^4)
+    reward_scale: float = 0.3  # m, length scale of the "exp" reward
     gui: bool = False
 
     def __post_init__(self) -> None:
@@ -153,6 +162,14 @@ def _make_aviary(cfg: SwarmEnvConfig) -> Any:
                 "crashed": bool(out.any() or tilt.any() or collided),
             }
 
+        def _computeReward(self) -> float:
+            d = np.linalg.norm(self.TARGET_POS - self.true_states()[:, 0:3], axis=1)
+            if self.cfg.reward_type == "upstream":
+                return float(np.maximum(0.0, 2.0 - d**4).sum())
+            if self.cfg.reward_type == "exp":
+                return float(np.exp(-d / self.cfg.reward_scale).sum())
+            raise ValueError(f"unknown reward_type {self.cfg.reward_type!r}")
+
         def _computeTerminated(self) -> bool:
             # Cached so the wrapper's info dict doesn't recompute it in the same step.
             self.last_crash = self.crash_status()
@@ -165,6 +182,13 @@ def _make_aviary(cfg: SwarmEnvConfig) -> Any:
             return {}
 
     return SwarmHoverAviary(cfg)
+
+
+def vel_to_upstream(a: np.ndarray) -> np.ndarray:
+    """(N, 3) velocity commands in units of SPEED_LIMIT -> upstream VEL (N, 4): unit dir + speed."""
+    norm = np.linalg.norm(a, axis=1, keepdims=True)
+    direction = np.where(norm > 1e-6, a / np.maximum(norm, 1e-6), 0.0)
+    return np.concatenate([direction, np.minimum(norm, 1.0)], axis=1).astype(np.float32)
 
 
 def min_pairwise_distance(pos: np.ndarray) -> float:
@@ -195,7 +219,10 @@ class PyBulletSwarmEnv(gym.Env):
         self.n_agents = self.cfg.n_drones
         self.layout = make_layout(self.n_agents, self.cfg.include_neighbours)
         self.obs_dim = self.layout.obs_dim
-        self.act_dim = int(self.aviary.action_space.shape[-1])
+        # "vel": our action is a 3-D velocity command a in [-1,1]^3, v = SPEED_LIMIT * a with
+        # ||a|| clipped to 1, converted to upstream's (unit direction, |magnitude|) 4-vector.
+        self.direct_vel = self.cfg.action_type == "vel"
+        self.act_dim = 3 if self.direct_vel else int(self.aviary.action_space.shape[-1])
         self.obs_perturbation = obs_perturbation or identity_perturbation
         self.observation_space = gym.spaces.Box(
             -np.inf, np.inf, shape=(self.n_agents, self.obs_dim), dtype=np.float32
@@ -251,6 +278,8 @@ class PyBulletSwarmEnv(gym.Env):
     def step(self, actions: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         actions = np.clip(np.asarray(actions, dtype=np.float32), -1.0, 1.0)
         actions = actions.reshape(self.n_agents, self.act_dim)
+        if self.direct_vel:
+            actions = vel_to_upstream(actions)
         _, reward, terminated, truncated, _ = self.aviary.step(actions)
         self.t += 1
         obs, info = self._emit(crash=self.aviary.last_crash)

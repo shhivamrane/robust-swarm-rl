@@ -122,9 +122,7 @@ def _fly_to_target(env, obs: np.ndarray, steps: int = 240) -> dict:
     lay, info = env.layout, {}
     for _ in range(steps):
         err = obs[:, lay.extra["target_pos"]] - obs[:, lay.own_pos]
-        dist = np.linalg.norm(err, axis=1, keepdims=True)
-        a = np.concatenate([err / np.maximum(dist, 1e-6), np.clip(dist / 0.3, 0, 1)], axis=1)
-        obs, _, term, trunc, info = env.step(a)
+        obs, _, term, trunc, info = env.step(err / 0.3)  # 3-D velocity command, norm clipped by env
         if term or trunc:
             break
     return info
@@ -162,4 +160,16 @@ def test_gps_offset_moves_true_position() -> None:
     dx = info["true_pos"][:, 0] - info["target_pos"][:, 0]
     assert dx[0] == pytest.approx(-offset, abs=0.07)
     assert abs(dx[1]) < 0.07, "unattacked drone must be unaffected"
+    env.close()
+
+
+@PYBULLET
+@pytest.mark.parametrize("reward_type", ["exp", "upstream"])
+def test_reward_types_match_formula(reward_type: str) -> None:
+    env = make_env("pybullet", n_agents=2, reward_type=reward_type)
+    env.reset(seed=0)
+    _, r, _, _, info = env.step(np.zeros((2, env.act_dim), np.float32))
+    d = info["pos_error"]
+    expected = np.exp(-d / 0.3).sum() if reward_type == "exp" else np.maximum(0, 2 - d**4).sum()
+    assert r == pytest.approx(expected, rel=1e-5)
     env.close()
