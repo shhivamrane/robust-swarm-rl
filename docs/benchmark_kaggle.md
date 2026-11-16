@@ -26,3 +26,5 @@ Policy cost: forward pass ≈ 0.09 ms, one PGD input-gradient step ≈ 0.25 ms p
 ## Step budget for full runs
 
 On the laptop, PPO training ran at about 55% of raw 4-env throughput: 285 of 515 steps/s, with the rest spent on the update, the normaliser and logging. Applying the same ratio to Kaggle gives about 400 training steps/s for N = 2. So **3M steps ≈ 2–2.5 h** per seed, well inside the ~10 h target. `time_limit_h: 11` plus `--resume` covers a slow session. The first baseline run's `charts/sps` replaces this estimate with a measured one.
+
+**Measured (baseline runs):** `charts/sps` medians per seed were 522, 463, 445, 498 and 520 training steps/s (≈ 63–71% of raw 4-env throughput), so 3M steps took 1.6–1.9 h. Variation between seeds comes from the Kaggle machines, not the code.
