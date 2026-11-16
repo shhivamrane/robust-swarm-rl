@@ -30,6 +30,8 @@ pybullet = [
 ]
 mpe = ["mpe2>=1.1"]
 dev = ["pytest>=7.4", "ruff>=0.4"]
+# Local machine only (launching/fetching Kaggle kernels); the kernels themselves don't need it.
+kaggle = ["kaggle>=1.7", "six"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

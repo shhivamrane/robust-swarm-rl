@@ -66,6 +66,8 @@ class PPOConfig:
     norm_reward: bool = True
     checkpoint_every: int = field(default=10, metadata={"help": "save every K updates"})
     torch_threads: int = 1
+    time_limit_h: float = field(default=0.0, metadata={
+        "help": "stop cleanly (checkpoint + exit) after this many wall-clock hours; 0 = no limit"})
 
     @property
     def batch_steps(self) -> int:
@@ -141,6 +143,7 @@ class TrainResult:
     normalizer: ObsNormalizer
     global_step: int
     episodes: list[dict[str, float]]
+    complete: bool = True  # False if stopped early by time_limit_h (resume to finish)
 
 
 def build_agent(cfg: PPOConfig, obs_dim: int, act_dim: int, n_agents: int) -> Agent:
@@ -215,6 +218,7 @@ def train(
     all_episodes: list[dict[str, float]] = []
     t_start, steps_at_start = time.perf_counter(), global_step
     num_updates = cfg.num_updates
+    complete = True
 
     try:
         for update in range(start_update, num_updates):
@@ -332,7 +336,14 @@ def train(
                 logger.log(metrics, step=global_step)
             if (update + 1) % cfg.checkpoint_every == 0:
                 checkpoint(update + 1)
-        checkpoint(num_updates, tag="final")
+            if cfg.time_limit_h > 0 and update + 1 < num_updates                     and time.perf_counter() - t_start > cfg.time_limit_h * 3600:
+                checkpoint(update + 1)
+                complete = False
+                print(f"time limit {cfg.time_limit_h} h reached at update {update + 1}/{num_updates}; "
+                      "checkpoint saved, rerun with --resume to continue")
+                break
+        if complete:
+            checkpoint(num_updates, tag="final")
     finally:
         venv.close()
-    return TrainResult(agent, normalizer, global_step, all_episodes)
+    return TrainResult(agent, normalizer, global_step, all_episodes, complete)

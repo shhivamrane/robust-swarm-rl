@@ -6,7 +6,8 @@ Examples:
     python scripts/train.py --env pybullet --n-drones 2 --seed 0 --resume   # continue run
 
 Outputs go to ``<run-root>/<run-name>/``: ``checkpoints/latest.pt`` (+ ``final.pt``),
-``progress.csv``, ``eval.json``, ``config.json``, and ``wandb/`` (if W&B is enabled).
+``progress.csv``, ``eval.json``, ``config.json``, ``status.json`` (``complete`` is false if
+``--time-limit-h`` stopped the run early; rerun with ``--resume``) and ``wandb/`` (if W&B is on).
 Any PPO hyperparameter can be overridden from the CLI; see ``--help``.
 """
 
@@ -15,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -89,6 +91,7 @@ def main(argv: list[str] | None = None) -> dict:
                        resume_id=payload.get("wandb_id") if payload else None)
     print(f"run {name}: {pc.num_updates} updates x {pc.batch_steps} env steps, {pc.num_envs} envs, "
           f"wandb={logger.mode}")
+    t0 = time.time()
     try:
         res = train(pc, spec, tc.seed, str(ckpt_dir), logger=logger, resume_payload=payload,
                     extra_meta={"defence": tc.defence})
@@ -97,6 +100,11 @@ def main(argv: list[str] | None = None) -> dict:
     finally:
         logger.close()
     (run_dir / "eval.json").write_text(json.dumps(ev, indent=2))
+    status = {"complete": res.complete, "global_step": res.global_step, "total_steps": pc.total_steps,
+              "wall_s_this_session": round(time.time() - t0, 1), "resumed": payload is not None}
+    (run_dir / "status.json").write_text(json.dumps(status, indent=2))
+    if not res.complete:
+        print(f"INCOMPLETE: {res.global_step:,}/{pc.total_steps:,} steps; eval below is of the partial policy")
     eps = res.episodes
     if eps:
         k = max(1, len(eps) // 10)

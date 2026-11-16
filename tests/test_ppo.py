@@ -110,3 +110,10 @@ def test_train_cli_smoke_overrides(tmp_path) -> None:
                             "--run-root", str(tmp_path)])
     assert "return" in ev["mean"]
     assert (tmp_path / "mpe_n2_none_s0_smoke" / "progress.csv").exists()
+
+
+def test_time_limit_stops_cleanly(tmp_path) -> None:
+    res = train(tiny(time_limit_h=1e-9), SPEC, seed=0, ckpt_dir=str(tmp_path))
+    assert not res.complete and res.global_step == 32  # stopped after the first update
+    assert (tmp_path / "latest.pt").exists() and not (tmp_path / "final.pt").exists()
+    assert load_checkpoint(tmp_path)["update"] == 1

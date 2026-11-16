@@ -1,0 +1,17 @@
+# M3 acceptance: 5 seeds x vanilla PPO, 2 drones. Launch only after the smoke kernel passed.
+#   python scripts/kaggle_launch.py configs/baseline.yaml
+# Step budget: 3M swarm steps (~3 h locally at ~285 steps/s); re-checked against the Kaggle
+# benchmark from configs/smoke.yaml. time_limit_h stops cleanly before Kaggle's 12 h kill;
+# an unfinished run continues with:  kaggle_fetch.py, then kaggle_launch.py ... --resume
+sweep: baseline
+seeds: [0, 1, 2, 3, 4]
+defaults:
+  env: pybullet
+  n_drones: 2
+  total_steps: 3000000
+  num_envs: 4
+  num_steps: 512
+  time_limit_h: 11.0
+runs:
+  - name: pybullet_n2_none
+    args: {defence: none}

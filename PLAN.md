@@ -52,14 +52,18 @@ Before the two fixes, the same 200k runs gave 0.54 m error with upstream's rewar
 ## M3 — Kaggle pipeline + smoke test
 
 Tasks
-- [ ] `kaggle/build_wheel/`: kernel building the PyBullet + gym-pybullet-drones wheel; instructions to publish as a private Dataset
-- [ ] `kaggle/run_template/`: `kernel-metadata.json` (script, private, CPU, internet on, dataset sources) + entry script (install, W&B key from Kaggle Secrets, run train.py from JSON args, write to `/kaggle/working`)
-- [ ] `scripts/kaggle_launch.py` (one kernel per (config, seed) from sweep YAML, unique slugs), `kaggle_status.py`, `kaggle_fetch.py`
-- [ ] README troubleshooting: auth, PyBullet build errors, internet toggle, 12 h limit + `--resume`
+- [x] `kaggle/build_wheel/`: kernel building the PyBullet + gym-pybullet-drones wheel; instructions to publish as a private Dataset (optional; run kernels attach the build kernel's output directly, see `kaggle/README.md`)
+- [x] `kaggle/run_template/`: `kernel-metadata.json` (script, private, CPU, internet on, kernel/dataset sources) + entry script (Python 3.13 venv via uv, install, W&B key from Kaggle Secrets, run train.py from embedded JSON spec, write to `/kaggle/working`)
+- [x] `scripts/kaggle_launch.py` (one kernel per (config, seed) from sweep YAML, unique slugs `sr-<sweep>-<run>-s<seed>`, `--resume` embeds the fetched checkpoint), `kaggle_status.py`, `kaggle_fetch.py`; sweeps `configs/smoke.yaml`, `configs/baseline.yaml`
+- [x] README troubleshooting: auth, PyBullet build errors, internet toggle, W&B secret, 12 h limit + `--resume`
+- [x] `--time-limit-h` in PPO/train.py: checkpoint and exit cleanly before Kaggle's 12 h kill; `status.json` records completeness
+- [x] Offline tests (`tests/test_kaggle.py`): sweep parsing, payload, kernel folders, entry script end to end in local mode incl. resume
 
 Acceptance
-- [ ] 2-minute `--smoke` kernel runs on Kaggle and produces expected output files
+- [x] 2-minute `--smoke` kernel runs on Kaggle and produces expected output files
 - [ ] 5 seeds × vanilla PPO (2 drones) launched with a step budget that fits in ~10 h
+
+**Result (smoke gate passed, 2026-11-16):** `sr-build-wheel` built the cp313 PyBullet wheel on Kaggle in about 4 min. The smoke kernel `sr-smoke-pybullet-n2-none-s0` then finished with status `complete`: setup 45 s with the prebuilt wheels, benchmark 133 s, training 17 s, return code 0. `kaggle_fetch.py` brought back `checkpoints/{latest,final}.pt`, `progress.csv`, `eval.json`, `status.json` (complete) and `config.json`, plus `kaggle/{benchmark.json, kernel_info.json, *.log}`. W&B ran offline because no secret was attached. Before Kaggle, both kernels were rehearsed end to end in WSL Linux (`SR_KAGGLE_ROOT`); that caught a missing `uv venv --clear` and a missing compiler check. Kaggle speed (`docs/benchmark_kaggle.md`): 2 drones × 4 envs ≈ 734 raw env steps/s (≈ 32M per 12 h), about 1.4× the laptop and far above the M1 gate. Estimated PPO speed is about 400 steps/s, so the baseline budget stays at 3M steps (≈ 2–2.5 h per seed).
 
 ## M4 — Attack library + detector
 
@@ -144,4 +148,9 @@ Acceptance
 - 2026-11-16 (M2): **Reward changed to `exp`: Σᵢ exp(−dᵢ/0.3 m).** Upstream's Σᵢ max(0, 2 − dᵢ⁴) is nearly flat within about 0.4 m, so a 200k-step PPO run settled about 0.54 m off target (0/10 successes). It would also hide attack damage, because a 0.3 m spoof-induced drift barely changes the return. The new reward stays positive, so crashing early still forfeits reward. Upstream's reward remains available via `--env-kwargs '{"reward_type": "upstream"}'`.
 - 2026-11-16 (M2): **The action is a plain 3-D velocity command**, v = 0.25 m/s × a with ‖a‖ clipped to 1, converted internally to upstream's (unit direction, |speed|) VEL format. With upstream's 4-D format, PPO kept commanding "up" and drifted off target after reaching it.
 - 2026-11-16 (M2): PPO design: parameter-shared actor and critic, team reward, per-agent advantages (optional centralised critic), timeout bootstrapping with γ·V(final obs), and a critic that always sees clean obs. A custom vector env replaces gymnasium.vector, which is too slow with our infos and hides the final obs. Normalised obs are clipped at ±10. This clip is part of the deployed policy, so M4 attacks pass through it.
+- 2026-11-16 (M3): **Code reaches Kaggle embedded in the kernel script**: the launcher packs src/, scripts/, configs/ and pyproject.toml into a base64 tar.gz inside each generated `entry.py` (about 55 KiB). No GitHub clone or code Dataset to keep in sync, and each kernel records the git commit it ran. Resume works the same way: the fetched checkpoint is embedded.
+- 2026-11-16 (M3): **Kernels make their own Python 3.13 venv with uv** instead of using Kaggle's image Python, whose version changes over time and may be < 3.12. The PyBullet wheel tag (cp313) therefore always matches. The wheels come from the `sr-build-wheel` kernel's output attached via `kernel_sources`; publishing a Dataset is optional.
+- 2026-11-16 (M3): W&B on Kaggle uses the `WANDB_API_KEY` secret if attached, else offline mode plus `kaggle_fetch.py --wandb-sync`. The key is never embedded in kernel code.
+- 2026-11-16 (M3): Kaggle's CPU image runs Python 3.13.18 on 4 × Xeon 2.2 GHz vCPUs with 33 GB RAM, which resolves the open Python-version item from M1. The uv venv is kept anyway, so the pipeline doesn't depend on the image.
+- 2026-11-16 (M3): Run names are `<sweep>_<run>_s<seed>` (kernel slug `sr-<sweep>-<run>-s<seed>`), so smoke and baseline results never share a directory.
 - Open (M4): ramp caps of 10–60 m don't fit a 4 m arena over an 8 s episode. Rescale the caps or enlarge the arena and lengthen episodes, and record the choice.

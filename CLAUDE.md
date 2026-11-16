@@ -81,11 +81,12 @@ Envs are created with `swarm_robust.envs.make_env("pybullet" | "mpe", n_agents=N
 
 ### On Kaggle (from M3)
 
-1. Put your Kaggle API token in `~/.kaggle/kaggle.json` and add `WANDB_API_KEY` as a Kaggle Secret.
-2. Build the PyBullet wheel once with `kaggle/build_wheel/` and publish it as a private Kaggle Dataset.
-3. `python scripts/kaggle_launch.py configs/<sweep>.yaml` pushes one CPU kernel per (config, seed).
-4. `python scripts/kaggle_status.py` to poll, `python scripts/kaggle_fetch.py` to download into `results/<run_name>/`.
-5. Runs checkpoint regularly; relaunch with `--resume` if a kernel hits the 12 h limit.
+1. `pip install -e ".[kaggle]"`, then `kaggle auth login`. Add `WANDB_API_KEY` as a Kaggle Secret (optional; without it runs log offline and `kaggle_fetch.py --wandb-sync` uploads them later).
+2. `python scripts/kaggle_launch.py --build-wheel --username <you>` once. It compiles PyBullet into cp313 wheels. Run kernels attach its output via `kernel_sources` (a private Dataset is optional; see `kaggle/README.md`).
+3. `python scripts/kaggle_launch.py configs/<sweep>.yaml` pushes one private CPU kernel per (run, seed), named `sr-<sweep>-<run>-s<seed>`. Each embeds the current repo code as a base64 bundle, so no GitHub push is needed. Each kernel makes its own Python 3.13 venv with uv.
+4. `python scripts/kaggle_status.py [--watch 300]` polls; `python scripts/kaggle_fetch.py` downloads into `results/runs/<run_name>/` (kernel log and `kernel_info.json` under `kaggle/`). Local launch state is `results/kaggle/manifest.json`.
+5. Runs use `--time-limit-h 11` and stop cleanly with `status.json: complete=false`. Then fetch and `kaggle_launch.py <sweep>.yaml --resume --seeds <s>` (embeds the fetched checkpoint).
+6. Rehearse off Kaggle: `SR_KAGGLE_ROOT=/tmp/k python3 entry.py` runs a generated kernel with all installs on any Linux/WSL box; `SR_KAGGLE_LOCAL=<dir>` skips installs (used by `tests/test_kaggle.py`).
 
 ## Rules for Claude
 

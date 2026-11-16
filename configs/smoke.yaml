@@ -1,0 +1,11 @@
+# M3 gate: a ~2-minute training run on Kaggle that exercises install, W&B, train, eval and
+# checkpointing, plus a Kaggle speed benchmark used to set the full-run step budget.
+#   python scripts/kaggle_launch.py configs/smoke.yaml
+sweep: smoke            # kernel names become sr-smoke-<run>-s<seed>
+seeds: [0]
+kernel:
+  # Arguments for scripts/benchmark_speed.py, run before training (omit to skip).
+  benchmark_args: ["--n-drones", "2", "3", "4", "--num-envs", "1", "2", "4", "--steps", "1000", "--repeats", "2"]
+runs:
+  - name: pybullet_n2_none
+    args: {env: pybullet, n_drones: 2, defence: none, smoke: true}
