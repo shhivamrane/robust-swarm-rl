@@ -99,7 +99,7 @@ Tasks
 
 Acceptance
 - [x] Each defence passes `--smoke` (PyBullet via `train.py`, MPE in pytest)
-- [ ] 5 seeds × each defence launched on Kaggle (or exact commands given) and fitting in CPU sessions
+- [ ] 5 seeds × each defence launched on Kaggle (or exact commands given) and fitting in CPU sessions (in progress: Kaggle allows 5 concurrent CPU sessions. The 5 pgd_at seeds were pushed on 2026-11-17. The other 15 are queued with `kaggle_launch.py configs/defences.yaml --only pybullet_n2_noise pybullet_n2_sa_reg pybullet_n2_ramp_aug --max-active 5`, which pushes each as a slot frees up and can safely be re-run if interrupted. Tick when all 20 are complete and fetched.)
 
 ## M6 — Evaluation sweep
 
