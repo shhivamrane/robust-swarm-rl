@@ -7,6 +7,7 @@ Examples:
     python scripts/kaggle_launch.py configs/baseline.yaml --seeds 3 --resume   # continue one run
     python scripts/kaggle_launch.py configs/baseline.yaml --dry-run  # build kernel folders only
     python scripts/kaggle_launch.py --smoke                          # = configs/smoke.yaml --dry-run
+    python scripts/kaggle_launch.py configs/defences.yaml --max-active 5   # queue: push as slots free up
 
 Each run is named ``<sweep>_<run>_s<seed>`` (kernel ``sr-<sweep>-<run>-s<seed>``) and embeds the current repo code (see
 ``swarm_robust.utils.kaggle_tools``). Re-pushing the same run creates a new kernel version.
@@ -20,6 +21,7 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,6 +41,8 @@ class LaunchConfig:
     wheel_dataset: str | None = None  # alternatively, a Dataset with the wheels (<user>/<slug>)
     dry_run: bool = False
     smoke: bool = False
+    max_active: int = 0  # >0: wait until fewer than this many of our kernels are running/queued
+    poll_s: int = 600  # seconds between slot checks with --max-active
 
 
 def parse_args(argv: list[str] | None = None) -> LaunchConfig:
@@ -55,6 +59,9 @@ def parse_args(argv: list[str] | None = None) -> LaunchConfig:
     p.add_argument("--wheel-dataset", help="attach this Dataset (owner/slug) holding the wheels")
     p.add_argument("--dry-run", action="store_true", help="write kernel folders, don't push")
     p.add_argument("--smoke", action="store_true", help="dry run of configs/smoke.yaml")
+    p.add_argument("--max-active", type=int, default=0,
+                   help="wait for a free slot before each push (Kaggle allows 5 batch CPU sessions)")
+    p.add_argument("--poll-s", type=int, default=600, help="seconds between slot checks with --max-active")
     ns = p.parse_args(argv)
     cfg = LaunchConfig(**vars(ns))
     if cfg.smoke:
@@ -80,7 +87,38 @@ def push(folder: Path, dry_run: bool) -> str:
     if dry_run:
         return f"dry run: kernel folder written to {folder}"
     out = kt.run_kaggle(["kernels", "push", "-p", str(folder)])
-    return (out.stdout + out.stderr).strip()
+    msg = (out.stdout + out.stderr).strip()
+    # The CLI exits 0 even when Kaggle refuses the push (e.g. "Maximum batch CPU session count
+    # of 5 reached"), so check the text.
+    if "error" in msg.lower() or "successfully pushed" not in msg.lower():
+        raise RuntimeError(msg)
+    return msg
+
+
+ACTIVE = {"queued", "running"}
+
+
+def active_kernels(manifest: dict) -> list[str]:
+    """Refresh and return our manifest runs that Kaggle reports as queued/running."""
+    out = []
+    for name, e in manifest["runs"].items():
+        if e.get("last_status") in ACTIVE:
+            status, _ = kt.kernel_status(e["kernel_id"])
+            if status != "unknown":
+                e["last_status"], e["status_at"] = status, kt.now()
+            if e["last_status"] in ACTIVE:
+                out.append(name)
+    kt.save_manifest(manifest)
+    return out
+
+
+def wait_for_slot(manifest: dict, max_active: int, poll_s: int) -> None:
+    while True:
+        active = active_kernels(manifest)
+        if len(active) < max_active:
+            return
+        print(f"[{kt.now()}] {len(active)} kernels active (limit {max_active}); next check in {poll_s} s", flush=True)
+        time.sleep(poll_s)
 
 
 def launch_build_wheel(cfg: LaunchConfig, user: str) -> None:
@@ -120,6 +158,10 @@ def main(argv: list[str] | None = None) -> int:
             kid = f"{user}/{kt.kernel_slug(name)}"
             resume_dir = None
             local = kt.RUNS_DIR / name
+            prev = manifest["runs"].get(name, {}).get("last_status")
+            if not cfg.resume and not cfg.force and not cfg.dry_run and prev in ACTIVE | {"complete"}:
+                print(f"[skip] {name}: already {prev} on Kaggle (use --force to push a new version)")
+                continue
             if cfg.resume:
                 if not (local / "checkpoints" / "latest.pt").exists():
                     print(f"[skip] {name}: no fetched checkpoint at {local}; run kaggle_fetch.py first")
@@ -136,6 +178,8 @@ def main(argv: list[str] | None = None) -> int:
             code = kt.render_entry(spec, kt.build_payload(resume_dir, name))
             folder = kt.write_kernel_dir(kt.KAGGLE_STATE / "kernels" / name,
                                          kt.kernel_metadata(kid, "entry.py", kernel_sources, dataset_sources), code)
+            if cfg.max_active > 0 and not cfg.dry_run:
+                wait_for_slot(manifest, cfg.max_active, cfg.poll_s)
             try:
                 msg = push(folder, cfg.dry_run)
             except RuntimeError as e:

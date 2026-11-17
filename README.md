@@ -53,5 +53,4 @@ Then `python scripts/kaggle_launch.py configs/baseline.yaml` for the 5-seed base
 - **Kernel failed (`error`).** `kaggle_fetch.py` still downloads what exists. The full log
   is in `results/runs/<run>/kaggle/*.log`, and `kernel_info.json` has the install details
   and timings.
-- **Too many kernels at once.** Kaggle limits concurrent sessions per account. If some
-  pushes fail or queue, relaunch the missing ones with `--seeds` or `--only`.
+- **Too many kernels at once.** Kaggle allows **5 concurrent batch CPU sessions** per account. Pushing more fails with "Maximum batch CPU session count of 5 reached", and the launcher reports `[fail]`. Use `kaggle_launch.py <sweep>.yaml --max-active 5` to queue: it waits for a free slot before each push. Runs already running or complete are skipped, so re-running the same command is safe.

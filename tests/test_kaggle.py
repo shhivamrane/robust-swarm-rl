@@ -115,3 +115,17 @@ def test_entry_script_local_mode_and_resume(tmp_path) -> None:
     status2 = json.loads((tmp_path / "second" / "kaggle" / "working" / "runs" / "mpe_smoke_s0" /
                           "status.json").read_text())
     assert status2["resumed"] and status2["global_step"] == 512
+
+
+def test_push_raises_on_refused_push(monkeypatch, tmp_path) -> None:
+    import subprocess
+
+    import kaggle_launch
+
+    refused = subprocess.CompletedProcess([], 0, "Kernel push error: Maximum batch CPU session count of 5 reached.", "")
+    monkeypatch.setattr(kt, "run_kaggle", lambda args, check=True: refused)
+    with pytest.raises(RuntimeError, match="Maximum batch"):
+        kaggle_launch.push(tmp_path, dry_run=False)
+    ok = subprocess.CompletedProcess([], 0, "Kernel version 1 successfully pushed.", "")
+    monkeypatch.setattr(kt, "run_kaggle", lambda args, check=True: ok)
+    assert "successfully" in kaggle_launch.push(tmp_path, dry_run=False)
