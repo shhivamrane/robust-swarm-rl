@@ -65,7 +65,10 @@ def summarise(dest: Path) -> str:
         f = dest / fname
         if f.exists():
             d = json.loads(f.read_text())
-            if fname == "status.json":
+            if fname == "status.json" and d.get("kind") == "eval":
+                st = ", ".join(f"{k} rc {v['returncode']} {v['t_s'] / 3600:.2f} h" for k, v in d["stages"].items())
+                parts.append(f"complete={d['complete']} eval of {d['model']}: {st or 'no stage finished'}")
+            elif fname == "status.json":
                 parts.append(f"complete={d['complete']} steps={d['global_step']:,}/{d['total_steps']:,}")
             else:
                 m = d["mean"]

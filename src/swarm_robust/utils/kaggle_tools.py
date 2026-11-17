@@ -45,6 +45,7 @@ class RunSpec:
     name: str  # base name; the run name is f"{sweep}_{name}_s{seed}"
     args: dict[str, Any]
     seeds: list[int]
+    model: str | None = None  # eval sweeps: base name of the trained run, evaluated at results/runs/<model>_s<seed>
 
 
 @dataclass
@@ -52,20 +53,28 @@ class Sweep:
     sweep: str
     runs: list[RunSpec]
     kernel: dict[str, Any] = field(default_factory=dict)  # options for entry.py (e.g. benchmark)
+    kind: str = "train"  # "train" (scripts/train.py) or "eval" (scripts/attack_eval.py stages)
+    stages: list[dict[str, Any]] = field(default_factory=list)  # eval: [{name, args}] run in order
 
 
 def load_sweep(path: str | Path) -> Sweep:
-    """Parse a sweep YAML (see ``configs/smoke.yaml`` for the format)."""
+    """Parse a sweep YAML (``configs/smoke.yaml``: training; ``configs/eval_sweep.yaml``: evaluation)."""
     d = yaml.safe_load(Path(path).read_text())
     defaults = d.get("defaults", {}) or {}
     seeds = d.get("seeds", [0])
     runs = []
     for r in d["runs"]:
-        runs.append(RunSpec(r["name"], {**defaults, **(r.get("args") or {})}, r.get("seeds", seeds)))
+        runs.append(RunSpec(r["name"], {**defaults, **(r.get("args") or {})}, r.get("seeds", seeds), r.get("model")))
     names = [r.name for r in runs]
     if len(set(names)) != len(names):
         raise ValueError(f"duplicate run names in {path}: {names}")
-    return Sweep(d["sweep"], runs, d.get("kernel", {}) or {})
+    kind = d.get("kind", "train")
+    if kind not in ("train", "eval"):
+        raise ValueError(f"{path}: kind must be train or eval, not {kind!r}")
+    stages = d.get("stages", []) or []
+    if kind == "eval" and (not stages or any(r.model is None for r in runs)):
+        raise ValueError(f"{path}: an eval sweep needs `stages` and a `model` for every run")
+    return Sweep(d["sweep"], runs, d.get("kernel", {}) or {}, kind, stages)
 
 
 def args_to_cli(args: dict[str, Any]) -> list[str]:
@@ -111,11 +120,16 @@ def _tar_filter(ti: tarfile.TarInfo) -> tarfile.TarInfo | None:
     return ti
 
 
-def build_payload(resume_dir: Path | None = None, run_name: str | None = None) -> str:
+MODEL_FILES = ("config.json", "status.json", "eval.json", "checkpoints/final.pt")
+
+
+def build_payload(resume_dir: Path | None = None, run_name: str | None = None,
+                  models: dict[str, Path] | None = None) -> str:
     """Base64 tar.gz of the repo code (under ``code/``) and optionally a run dir (under ``run/``).
 
     For a resume only ``checkpoints/latest.pt`` is kept from the checkpoints folder, and W&B
-    files are dropped; the kernel continues from there.
+    files are dropped; the kernel continues from there. ``models`` (eval sweeps) adds trained
+    runs under ``models/<name>/`` with just the files needed to load the final policy.
     """
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
@@ -131,6 +145,12 @@ def build_payload(resume_dir: Path | None = None, run_name: str | None = None) -
                 if rel.parts[0] == "checkpoints" and rel.name != "latest.pt":
                     continue
                 tar.add(p, arcname=f"run/{rel.as_posix()}")
+        for mname, mdir in (models or {}).items():
+            if not (mdir / "checkpoints" / "final.pt").exists():
+                raise FileNotFoundError(f"{mdir}/checkpoints/final.pt missing; fetch the trained run first")
+            for rel in MODEL_FILES:
+                if (mdir / rel).exists():
+                    tar.add(mdir / rel, arcname=f"models/{mname}/{rel}")
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 

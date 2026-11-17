@@ -8,11 +8,16 @@ Examples:
     python scripts/kaggle_launch.py configs/baseline.yaml --dry-run  # build kernel folders only
     python scripts/kaggle_launch.py --smoke                          # = configs/smoke.yaml --dry-run
     python scripts/kaggle_launch.py configs/defences.yaml --max-active 5   # queue: push as slots free up
+    python scripts/kaggle_launch.py configs/eval_sweep.yaml --max-active 5  # M6: attack_eval per model
 
 Each run is named ``<sweep>_<run>_s<seed>`` (kernel ``sr-<sweep>-<run>-s<seed>``) and embeds the current repo code (see
 ``swarm_robust.utils.kaggle_tools``). Re-pushing the same run creates a new kernel version.
 ``--resume`` embeds the run directory previously downloaded by ``kaggle_fetch.py`` so training
 continues from ``checkpoints/latest.pt``. Launches are recorded in results/kaggle/manifest.json.
+
+Eval sweeps (``kind: eval``) embed the trained run ``results/runs/<model>_s<seed>/`` (fetched
+first) and run each of the sweep's ``stages`` with ``scripts/attack_eval.py`` instead of training.
+To redo an eval kernel, use ``--force`` (``--resume`` only applies to training).
 """
 
 from __future__ import annotations
@@ -162,7 +167,10 @@ def main(argv: list[str] | None = None) -> int:
             if not cfg.resume and not cfg.force and not cfg.dry_run and prev in ACTIVE | {"complete"}:
                 print(f"[skip] {name}: already {prev} on Kaggle (use --force to push a new version)")
                 continue
-            if cfg.resume:
+            models = None
+            if sweep.kind == "eval":
+                models = {f"{run.model}_s{seed}": kt.RUNS_DIR / f"{run.model}_s{seed}"}
+            elif cfg.resume:
                 if not (local / "checkpoints" / "latest.pt").exists():
                     print(f"[skip] {name}: no fetched checkpoint at {local}; run kaggle_fetch.py first")
                     failures += 1
@@ -174,8 +182,18 @@ def main(argv: list[str] | None = None) -> int:
                 resume_dir = local
             spec = {"run_name": name, "seed": seed, "sweep": sweep.sweep, "git_commit": commit,
                     "train_args": kt.args_to_cli(run.args), "launched_at": kt.now(),
-                    "benchmark_args": sweep.kernel.get("benchmark_args")}
-            code = kt.render_entry(spec, kt.build_payload(resume_dir, name))
+                    "benchmark_args": sweep.kernel.get("benchmark_args"), "mode": sweep.kind}
+            if models:
+                spec["model"] = next(iter(models))
+                spec["stages"] = [{"name": st["name"], "args": kt.args_to_cli(st.get("args") or {})}
+                                  for st in sweep.stages]
+            try:
+                payload = kt.build_payload(resume_dir, name, models)
+            except FileNotFoundError as e:
+                print(f"[skip] {name}: {e}")
+                failures += 1
+                continue
+            code = kt.render_entry(spec, payload)
             folder = kt.write_kernel_dir(kt.KAGGLE_STATE / "kernels" / name,
                                          kt.kernel_metadata(kid, "entry.py", kernel_sources, dataset_sources), code)
             if cfg.max_active > 0 and not cfg.dry_run:

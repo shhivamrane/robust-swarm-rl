@@ -1,0 +1,23 @@
+# M6 main attack grid (RESEARCH.md prompt 7), run on every defence x 5 seeds, 50 episodes,
+# training-length episodes (8 s). Lists expand into a grid; `targets` defaults to [one, all].
+# Units: eps/sigma in normalised obs units; GPS magnitudes in metres, rates in m/s.
+# Caps are arena-scaled (10/30/60 m outdoors x 1/15 -> 0.67/2/4 m), rates stay physical
+# (docs/attacks.md). eps grid extended to 0.3/0.5/1.0 (decisions log, M5).
+# 109 configs.
+targets: [one, all]
+attacks:
+  - {name: none}
+  - {name: gaussian, sigma: [0.1, 0.2, 0.5, 1.0]}
+  - {name: fgsm, eps: [0.1, 0.2, 0.5, 1.0], objective: kl}
+  - {name: pgd, eps: [0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 1.0], objective: kl}
+  - {name: pgd, eps: [0.2, 0.5], objective: value}
+  - {name: gps_step, magnitude_m: [0.2, 1.0]}
+  # harm-seeking ramp (pushes the victim's belief so it steers toward its neighbour)
+  - {name: gps_ramp, rate: [0.05, 0.2, 0.5, 1.0, 2.0], cap: [0.67, 2.0, 4.0], profile: [constant, backloaded],
+     direction: neighbour}
+  - {name: gps_ramp, rate: 0.2, cap: 2.0, profile: constant, direction: random}
+  # swarm-wide common shift, 2-20 cm/s (RigidShift)
+  - {name: rigid_shift, rate: [0.02, 0.05, 0.1, 0.2], cap: 2.0, targets: all}
+  # Byzantine neighbour
+  - {name: byzantine, mode: step, magnitude_m: 0.5}
+  - {name: byzantine, mode: ramp, rate: 0.2, cap: 1.0}

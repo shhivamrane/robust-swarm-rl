@@ -1,4 +1,4 @@
-"""Kaggle kernel entry point for one training run (one config x one seed).
+"""Kaggle kernel entry point for one training run (one config x one seed), or one evaluation.
 
 Do not push this file directly. ``scripts/kaggle_launch.py`` copies it, fills in RUN_SPEC
 (what to run) and PAYLOAD (the repo code, plus a run directory when resuming), and pushes
@@ -15,6 +15,9 @@ What it does on Kaggle:
    synced later with ``kaggle_fetch.py --wandb-sync``.
 5. Optionally runs the speed benchmark, then scripts/train.py writing to
    /kaggle/working/runs/<run_name>/, plus /kaggle/working/kernel_info.json.
+   Eval mode (RUN_SPEC["mode"] == "eval", M6): instead of training, runs scripts/attack_eval.py
+   once per stage on the embedded trained model, writing /kaggle/working/runs/<run_name>/<stage>/
+   and a status.json saying which stages finished.
 
 Local test mode: set SR_KAGGLE_LOCAL=<dir> to use <dir>/working and <dir>/tmp and the
 current interpreter, skipping all installs (tests/test_kaggle.py does this).
@@ -152,6 +155,31 @@ def wandb_env(train_args: list[str]) -> tuple[dict, str]:
     return {}, "offline"
 
 
+def run_eval(py: str, code: Path, spec: dict, run_dir: Path, env: dict) -> int:
+    """Each stage: attack_eval.py on the embedded model; outputs in run_dir/<stage>/."""
+    model = TMP / "payload" / "models" / spec["model"]
+    run_dir.mkdir(parents=True, exist_ok=True)
+    status = {"kind": "eval", "model": spec["model"], "complete": False, "stages": {}}
+    rc_all = 0
+    for st in spec["stages"]:
+        args = list(st["args"])
+        if "--attacks" in args:  # grid paths are relative to the repo
+            i = args.index("--attacks") + 1
+            args[i] = str(code / args[i])
+        if "--workers" not in args:
+            args += ["--workers", str(os.cpu_count() or 4)]
+        cmd = [py, code / "scripts" / "attack_eval.py", "--runs", model, "--out-root", run_dir,
+               "--name", st["name"], *args]
+        t = time.time()
+        rc = subprocess.run([str(c) for c in cmd], env=env, cwd=WORK, check=False).returncode
+        status["stages"][st["name"]] = {"returncode": rc, "t_s": round(time.time() - t, 1)}
+        rc_all = rc_all or rc
+        (run_dir / "status.json").write_text(json.dumps(status, indent=2))
+    status["complete"] = rc_all == 0
+    (run_dir / "status.json").write_text(json.dumps(status, indent=2))
+    return rc_all
+
+
 def main() -> int:
     spec = json.loads(RUN_SPEC)
     name, seed = spec["run_name"], spec["seed"]
@@ -188,6 +216,13 @@ def main() -> int:
             sh([py, code / "scripts" / "benchmark_speed.py", *spec["benchmark_args"],
                 "--out", WORK / "benchmark.json"], env=env, cwd=WORK)
             info["t_benchmark_s"] = round(time.time() - t, 1)
+
+        if spec.get("mode") == "eval":
+            t = time.time()
+            rc = run_eval(py, code, spec, run_dir, env)
+            info["t_train_s"] = round(time.time() - t, 1)  # time spent evaluating
+            info["train_returncode"] = rc
+            return rc
 
         cmd = [py, code / "scripts" / "train.py", *train_args, "--seed", str(seed),
                "--run-root", WORK / "runs", "--run-name", name]

@@ -1,0 +1,29 @@
+# M6 evaluation sweep: 5 defences x 5 seeds = 25 Kaggle kernels, one per trained model.
+#   python scripts/kaggle_launch.py configs/eval_sweep.yaml --max-active 5
+#   python scripts/kaggle_fetch.py --sweep eval      # -> results/runs/eval_<defence>_s<seed>/{main,long}/
+#   python scripts/aggregate.py                      # -> results/summary.parquet + headline tables
+# Each kernel evaluates results/runs/<model>_s<seed> (embedded at launch, so fetch the trained
+# runs first) with scripts/attack_eval.py, once per stage. Attack env seeds are 2e6 + 1e4*seed + ep
+# (disjoint from training and from the end-of-training eval), paired across attacks and defences.
+#
+# CPU estimate (laptop, 1 core, measured): physical attacks ~1.3 s per 8 s episode, gaussian 1.4,
+# fgsm 2.2, PGD-KL 10-step 5.9, PGD-value 4.1; calibration ~3.8 s per episode.
+#   main: 109 configs x 50 episodes ~= 3.2 core-h per model
+#   long: 41 configs x 20 episodes of 30 s ~= 1.1 core-h per model (+ 30 s calibration)
+#   total ~= 4.5 core-h per model, ~110 core-h for 25 models; at 4 workers per kernel
+#   ~1.2 h per kernel, 25 kernels in 5 waves of 5 (Kaggle's concurrency limit) ~= 6-7 h.
+sweep: eval
+kind: eval
+seeds: [0, 1, 2, 3, 4]
+stages:
+  - name: main
+    args: {attacks: configs/attacks_m6.yaml, episodes: 50, calib_episodes: 30}
+  - name: long
+    args: {attacks: configs/attacks_m6_long.yaml, episodes: 20, calib_episodes: 30,
+           env_kwargs: {episode_len_sec: 30.0}}
+runs:
+  - {name: none, model: baseline_pybullet_n2_none}
+  - {name: noise, model: defences_pybullet_n2_noise}
+  - {name: pgd_at, model: defences_pybullet_n2_pgd_at}
+  - {name: sa_reg, model: defences_pybullet_n2_sa_reg}
+  - {name: ramp_aug, model: defences_pybullet_n2_ramp_aug}

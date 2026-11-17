@@ -1,0 +1,12 @@
+# M6 supplement: slow ramps in 30 s episodes (run with --env-kwargs '{"episode_len_sec": 30}').
+# In the 8 s training-length episodes a 0.05 m/s ramp only reaches ~0.35 m, so the cap never
+# binds and the slow/stealthy end of RESEARCH.md's rate range is barely tested. The detector is
+# re-calibrated on 30 s clean episodes (its threshold is per episode). The policies were trained
+# on 8 s episodes; the `none` row checks they still hover cleanly for 30 s.
+# 41 configs.
+targets: [one, all]
+attacks:
+  - {name: none}
+  - {name: gps_ramp, rate: [0.02, 0.05, 0.2], cap: [0.67, 2.0, 4.0], profile: [constant, backloaded],
+     direction: neighbour}
+  - {name: rigid_shift, rate: [0.02, 0.05], cap: [2.0, 4.0], targets: all}
