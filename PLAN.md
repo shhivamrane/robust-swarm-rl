@@ -116,11 +116,11 @@ Every defence costs clean performance. noise and pgd_at lose 5–7% of return. s
 ## M6 — Evaluation sweep
 
 Tasks
-- [ ] `configs/eval_sweep.yaml`: defences × 5 seeds × attacks {none, gaussian, fgsm, pgd ε-grid, gps_step, gps_ramp rate {0.05,0.2,0.5,1,2} × cap {10,30,60} × {constant, backloaded}, rigid_shift, byzantine} × targets {one, all}, 50 episodes each, unseen attack seeds
-- [ ] CPU-time estimate first; split across Kaggle kernels
-- [ ] `scripts/aggregate.py` → `results/summary.parquet`: mean ± std, median/IQR, success, crash rate, worst-case l_inf, worst-case physical, detection rate, mean time-to-detect
-- [ ] Bootstrap 95% CIs on robustness gain over vanilla per attack family (H1)
-- [ ] If scope was reduced, run on MPE too and label every result by env
+- [x] `configs/eval_sweep.yaml`: defences × 5 seeds × attacks {none, gaussian, fgsm, pgd ε-grid, gps_step, gps_ramp rate {0.05,0.2,0.5,1,2} × cap {10,30,60} × {constant, backloaded}, rigid_shift, byzantine} × targets {one, all}, 50 episodes each, unseen attack seeds (`configs/attacks_m6.yaml`, 109 configs, caps arena-scaled to 0.67/2/4 m, ε grid extended to 1.0; plus `configs/attacks_m6_long.yaml`, 41 slow-ramp configs in 30 s episodes, 20 episodes each)
+- [x] CPU-time estimate first; split across Kaggle kernels (measured per-episode cost, ~4.5 core-h per model, ~110 core-h total; one Kaggle eval kernel per model, 25 kernels, queued 5 at a time)
+- [x] `scripts/aggregate.py` → `results/summary.parquet`: mean ± std, median/IQR, success, crash rate, worst-case l_inf, worst-case physical, detection rate, mean time-to-detect (library in `src/swarm_robust/eval/aggregate.py`; also return when undetected, `aggregate.md` report)
+- [x] Bootstrap 95% CIs on robustness gain over vanilla per attack family (H1) (seeds resampled within each defence; also the PGD-vs-ramp gain gap, H2 spill-over ratio and H3 Spearman CIs)
+- [x] If scope was reduced, run on MPE too and label every result by env (not needed: the full PyBullet sweep fits on Kaggle, so no MPE runs)
 
 Acceptance
 - [ ] Headline table printed
@@ -177,3 +177,5 @@ Acceptance
 - 2026-11-17 (M5): **l_inf defences train at ε = 0.5 (normalised), not 0.1–0.2.** In M4, PGD at ε ≤ 0.2 barely hurt vanilla (success ≥ 96%). A probe on 2 seeds × 5 episodes gave PGD-KL success 70% at ε = 0.3, 50% at 0.5 and 0% at 1.0. Training at ε = 0.5 makes the defences face a real threat. The M6 l_inf grid is extended to ε ∈ {0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 1.0}, keeping RESEARCH.md's values. Noise augmentation uses σ = 0.5.
 - 2026-11-17 (M5): pgd_at attacks each env's obs with p = 0.5 per step (mixing clean and adversarial rollouts to keep clean performance). The critic always sees clean obs. sa_reg uses the clean policy as a stop-gradient target. ramp_aug spoofs 50% of training episodes with ramps and RigidShift drawn from the evaluation ranges, so it is tested on its own training distribution. The critic and normaliser see the spoofed obs there, as the drone really would.
 - 2026-11-17 (M5): Same 3M-step budget for every defence (fair comparison). The vanilla group is the M3 baseline runs, which use identical PPO settings.
+- 2026-11-18 (M6): **Long-episode ramp supplement.** In 8 s episodes a 0.05 m/s ramp only reaches ~0.35 m, so caps never bind and the slow end of the rate range is barely tested. A second stage reruns slow ramps (0.02/0.05/0.2 m/s) and RigidShift in 30 s episodes, 20 episodes each, with the detector re-calibrated on 30 s clean episodes. The main 8 s grid is unchanged.
+- 2026-11-18 (M6): **Statistics.** The seed (trained model) is the unit: episodes are averaged within a seed first. H1 gain = mean attacked return of the defence minus vanilla's, averaged over the family's configs (PGD-KL/value all ε; ramps + RigidShift), bootstrap over seeds within each defence. H3 = Spearman(damage, detection rate) across ramp configs.
