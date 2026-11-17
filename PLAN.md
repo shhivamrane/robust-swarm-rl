@@ -99,7 +99,19 @@ Tasks
 
 Acceptance
 - [x] Each defence passes `--smoke` (PyBullet via `train.py`, MPE in pytest)
-- [ ] 5 seeds × each defence launched on Kaggle (or exact commands given) and fitting in CPU sessions (in progress: Kaggle allows 5 concurrent CPU sessions. The 5 pgd_at seeds were pushed on 2026-11-17. The other 15 are queued with `kaggle_launch.py configs/defences.yaml --only pybullet_n2_noise pybullet_n2_sa_reg pybullet_n2_ramp_aug --max-active 5`, which pushes each as a slot frees up and can safely be re-run if interrupted. Tick when all 20 are complete and fetched.)
+- [x] 5 seeds × each defence launched on Kaggle (or exact commands given) and fitting in CPU sessions (all 20 complete at 2,998,272 steps, fetched into `results/runs/defences_pybullet_n2_<defence>_s<seed>/`; none needed a resume. Kaggle allows 5 concurrent CPU sessions, so `--max-active 5` queued them in batches.)
+
+**Result (preliminary, 5 seeds each, clean end-of-training eval on 10 episodes, no attack):**
+
+| defence | eval return mean ± std (range) | pos error | crash | Kaggle train time | Kaggle sps |
+|---|---|---|---|---|---|
+| none (M3) | 324.4 ± 4.1 | 0.007–0.015 m | 0 | 1.6–1.9 h | 445–522 |
+| noise | 308.0 ± 5.0 (301–313) | 0.027–0.042 m | 0 | 1.5–1.7 h | 493–560 |
+| pgd_at | 303.1 ± 2.9 (298–306) | 0.035–0.044 m | 0 | 2.7–3.3 h | 255–303 |
+| sa_reg | 251.0 ± 9.0 (240–265) | 0.078–0.142 m | 0 | 1.8–1.9 h | 432–457 |
+| ramp_aug | 199.7 ± 67.2 (143–310) | 0.026–0.483 m | 0.20 on s3, else 0 | 1.3–1.9 h | 431–642 |
+
+Every defence costs clean performance. noise and pgd_at lose 5–7% of return. sa_reg (κ 0.3, ε 0.5) loses about 23% and hovers 5–10× less precisely. ramp_aug costs the most and varies most across seeds: s4 is near vanilla (309.6), s1 drops to 143.4 with a 0.48 m position error, and s3 crashes in 2 of its 10 clean episodes. A likely cause, not yet verified, is that in half the training episodes its own GPS is offset by up to 4 m, so it learns to trust its position less. The settings are kept as recorded in the decisions log (no retuning before M6). M6 measures what this clean cost buys under attack.
 
 ## M6 — Evaluation sweep
 
