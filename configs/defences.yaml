@@ -1,0 +1,29 @@
+# M5: 5 seeds x 4 defences, 2 drones, same PPO budget as the vanilla baseline
+# (configs/baseline.yaml, whose runs baseline_pybullet_n2_none_s{0..4} are the "none" group).
+#   python scripts/kaggle_launch.py configs/defences.yaml                     # all 20 kernels
+#   python scripts/kaggle_launch.py configs/defences.yaml --only pybullet_n2_pgd_at
+# Settings (decisions log, M5): l_inf defences train at eps 0.5 in normalised units (where
+# PGD starts to hurt vanilla: success 100% -> 50%), eps ramped 0 -> 0.5 over the first 30%.
+# Noise aug sigma 0.5. Budget: 3M steps for every defence. Measured overhead per update vs
+# vanilla (scripts/benchmark_defences.py, laptop): pgd_at 1.9x, sa_reg 1.06x, noise and
+# ramp_aug ~1x, so pgd_at should take ~4-5 h per seed on Kaggle, inside time_limit_h 11
+# (an unfinished run continues with kaggle_fetch.py, then kaggle_launch.py ... --resume).
+sweep: defences
+seeds: [0, 1, 2, 3, 4]
+defaults:
+  env: pybullet
+  n_drones: 2
+  total_steps: 3000000
+  num_envs: 4
+  num_steps: 512
+  time_limit_h: 11.0
+  eps_warmup: 0.3
+runs:
+  - name: pybullet_n2_noise
+    args: {defence: noise, noise_sigma: 0.5}
+  - name: pybullet_n2_pgd_at
+    args: {defence: pgd_at, eps: 0.5, pgd_prob: 0.5, pgd_steps: 10}
+  - name: pybullet_n2_sa_reg
+    args: {defence: sa_reg, eps: 0.5, sa_kappa: 0.3, sa_steps: 5}
+  - name: pybullet_n2_ramp_aug
+    args: {defence: ramp_aug, ramp_prob: 0.5}

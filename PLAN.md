@@ -90,15 +90,15 @@ Acceptance
 ## M5 — Defences
 
 Tasks
-- [ ] `noise`: Gaussian obs augmentation (σ configurable)
-- [ ] `pgd_at`: PGD l_inf during rollouts with probability p; ε scheduled 0 → target over first 30% of training
-- [ ] `sa_reg`: PGD-found δ maximising KL(π(·|s) ‖ π(·|s+δ)); add κ·KL to loss; ε scheduled
-- [ ] (stretch, flag) `ramp_aug`: training on randomly sampled GPS ramps
-- [ ] Measure per-update overhead of each defence vs vanilla; set step budgets; write `configs/defences.yaml`
-- [ ] Smoke tests for each defence
+- [x] `noise`: Gaussian obs augmentation (σ configurable; σ = 0.5)
+- [x] `pgd_at`: PGD l_inf during rollouts with probability p; ε scheduled 0 → target over first 30% of training (PGD-KL, 10 steps, p = 0.5 per env and step, ε = 0.5)
+- [x] `sa_reg`: PGD-found δ maximising KL(π(·|s) ‖ π(·|s+δ)); add κ·KL to loss; ε scheduled (5 PGD steps per minibatch, κ = 0.3, ε = 0.5, clean π(·|s) as a stop-gradient target)
+- [x] (stretch, flag) `ramp_aug`: training on randomly sampled GPS ramps (`defences/ramp_aug.py`, installed in the training envs via `EnvSpec.obs_aug`; 50% of episodes, M4/M6 ranges)
+- [x] Measure per-update overhead of each defence vs vanilla; set step budgets; write `configs/defences.yaml` (`scripts/benchmark_defences.py`, `docs/benchmark_defences.md`: pgd_at 1.9×, sa_reg 1.06×, others ≈ 1×; all keep 3M steps)
+- [x] Smoke tests for each defence (`tests/test_defences.py`, 11 tests)
 
 Acceptance
-- [ ] Each defence passes `--smoke`
+- [x] Each defence passes `--smoke` (PyBullet via `train.py`, MPE in pytest)
 - [ ] 5 seeds × each defence launched on Kaggle (or exact commands given) and fitting in CPU sessions
 
 ## M6 — Evaluation sweep
@@ -162,3 +162,6 @@ Acceptance
 - 2026-11-17 (M4): **A spoofed drone broadcasts its spoofed fix** (`broadcast=True`): own-GPS attacks also shift the victim's slot in other drones' rows. All-drone spoofing with one shared offset is then exactly RigidShift.
 - 2026-11-17 (M4): **Detector noise and threshold.** The sim is noise-free, so the detector adds its own seeded noise (σ_pos 0.05 m, σ_vel 0.02 m/s) and the threshold is the 99th percentile of the per-episode max statistic on clean rollouts (1% false alarms per episode, not per step). It checks own GPS only, so Byzantine lies are invisible to it by construction; a neighbour-consistency vote is an M6 extension.
 - 2026-11-17 (M4): Byzantine bounds (0.5 m step; 0.2 m/s ramp to 1 m, "toward observer") are a design choice, since no source gives message-spoofing magnitudes.
+- 2026-11-17 (M5): **l_inf defences train at ε = 0.5 (normalised), not 0.1–0.2.** In M4, PGD at ε ≤ 0.2 barely hurt vanilla (success ≥ 96%). A probe on 2 seeds × 5 episodes gave PGD-KL success 70% at ε = 0.3, 50% at 0.5 and 0% at 1.0. Training at ε = 0.5 makes the defences face a real threat. The M6 l_inf grid is extended to ε ∈ {0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 1.0}, keeping RESEARCH.md's values. Noise augmentation uses σ = 0.5.
+- 2026-11-17 (M5): pgd_at attacks each env's obs with p = 0.5 per step (mixing clean and adversarial rollouts to keep clean performance). The critic always sees clean obs. sa_reg uses the clean policy as a stop-gradient target. ramp_aug spoofs 50% of training episodes with ramps and RigidShift drawn from the evaluation ranges, so it is tested on its own training distribution. The critic and normaliser see the spoofed obs there, as the drone really would.
+- 2026-11-17 (M5): Same 3M-step budget for every defence (fair comparison). The vanilla group is the M3 baseline runs, which use identical PPO settings.

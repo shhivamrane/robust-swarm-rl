@@ -29,9 +29,9 @@ def test_args_to_cli() -> None:
 def test_cli_args_are_accepted_by_train() -> None:
     import train as train_script
 
-    for yml in ("smoke.yaml", "baseline.yaml"):
+    for yml in ("smoke.yaml", "baseline.yaml", "defences.yaml"):
         for run in kt.load_sweep(ROOT / "configs" / yml).runs:
-            tc, _pc = train_script.parse_args(kt.args_to_cli(run.args))
+            tc, _pc, _dc = train_script.parse_args(kt.args_to_cli(run.args))
             assert tc.env == "pybullet" and tc.n_drones == 2
 
 

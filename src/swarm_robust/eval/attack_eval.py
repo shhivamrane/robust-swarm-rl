@@ -96,6 +96,7 @@ def load_model(path: str | Path, env_overrides: dict[str, Any] | None = None) ->
     meta = ck["model_meta"]
     es = dict(meta["env_spec"])
     es["kwargs"] = {**es.get("kwargs", {}), **(env_overrides or {})}
+    es["obs_aug"] = None  # evaluate without training-time augmentation (ramp_aug)
     return Model(name, agent, norm, EnvSpec(**es), int(meta.get("seed", 0)))
 
 

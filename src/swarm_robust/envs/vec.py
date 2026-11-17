@@ -17,7 +17,7 @@ Envs are described by picklable ``EnvSpec`` tuples so they can be rebuilt in sub
 from __future__ import annotations
 
 import multiprocessing as mp
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -31,9 +31,27 @@ class EnvSpec:
     n_agents: int
     kwargs: dict[str, Any] = field(default_factory=dict)
     success_tol: float = 0.1  # m; success = no crash and every pos_error below this at the end
+    obs_aug: dict[str, Any] | None = None  # training-time physical augmentation (defences.ramp_aug)
 
     def make(self):
-        return make_env(self.name, n_agents=self.n_agents, **self.kwargs)
+        env = make_env(self.name, n_agents=self.n_agents, **self.kwargs)
+        if self.obs_aug:
+            from swarm_robust.defences.ramp_aug import build_obs_aug  # lazy: avoids an import cycle
+
+            env.obs_perturbation = build_obs_aug(self.obs_aug, env.n_agents, env.layout)
+        return env
+
+    def without_aug(self) -> EnvSpec:
+        """The same env without training augmentation (for evaluation)."""
+        return replace(self, obs_aug=None)
+
+
+def seeded_reset(env, seed: int):
+    """Reset with a seed, re-seeding a seedable obs hook (ramp_aug) first."""
+    hook_seed = getattr(env.obs_perturbation, "seed", None)
+    if callable(hook_seed):
+        hook_seed(seed)
+    return env.reset(seed=seed)
 
 
 class EpisodeTracker:
@@ -90,7 +108,7 @@ class SyncVecEnv:
     def reset(self, seed: int) -> np.ndarray:
         for t in self.trackers:
             t.reset()
-        return np.stack([env.reset(seed=seed + i)[0] for i, env in enumerate(self.envs)])
+        return np.stack([seeded_reset(env, seed + i)[0] for i, env in enumerate(self.envs)])
 
     def step(self, actions: np.ndarray):
         out = [_step_one(env, tr, a) for env, tr, a in zip(self.envs, self.trackers, actions, strict=True)]
@@ -110,7 +128,7 @@ def _worker(remote, spec: EnvSpec) -> None:
                 remote.send(_step_one(env, tracker, data))
             elif cmd == "reset":
                 tracker.reset()
-                remote.send(env.reset(seed=data)[0])
+                remote.send(seeded_reset(env, data)[0])
             elif cmd == "close":
                 break
     finally:

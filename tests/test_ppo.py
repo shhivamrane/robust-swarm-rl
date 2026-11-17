@@ -104,7 +104,7 @@ def test_train_cli_smoke_overrides(tmp_path) -> None:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
     import train as train_script
 
-    _tc, pc = train_script.parse_args(["--env", "mpe", "--smoke", "--total-steps", "256"])
+    _tc, pc, _dc = train_script.parse_args(["--env", "mpe", "--smoke", "--total-steps", "256"])
     assert pc.total_steps == 256 and pc.num_envs == 2  # explicit value beats smoke default
     ev = train_script.main(["--env", "mpe", "--smoke", "--num-envs", "1", "--wandb", "disabled",
                             "--run-root", str(tmp_path)])

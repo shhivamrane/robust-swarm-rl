@@ -21,14 +21,13 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from swarm_robust.algos.ppo import PPOConfig, train
+from swarm_robust.defences import DEFENCES, DefenceConfig, build_defence, seed_defence
 from swarm_robust.envs.vec import EnvSpec
 from swarm_robust.eval.rollout import evaluate
 from swarm_robust.utils.checkpoint import LATEST, load_checkpoint
 from swarm_robust.utils.config import add_dataclass_args, from_args
 from swarm_robust.utils.run_logger import RunLogger
 from swarm_robust.utils.seeding import set_seed
-
-DEFENCES = ["none"]  # M5 adds noise, pgd_at, sa_reg, ramp_aug
 
 
 @dataclass
@@ -53,12 +52,13 @@ def apply_smoke(tc: TrainConfig, pc: PPOConfig) -> None:
     pc.update_epochs, pc.num_minibatches, pc.checkpoint_every = 2, 2, 4
 
 
-def parse_args(argv: list[str] | None = None) -> tuple[TrainConfig, PPOConfig]:
+def parse_args(argv: list[str] | None = None) -> tuple[TrainConfig, PPOConfig, DefenceConfig]:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_dataclass_args(p, TrainConfig)
     add_dataclass_args(p, PPOConfig)
+    add_dataclass_args(p, DefenceConfig)
     ns = p.parse_args(argv)
-    tc, pc = from_args(TrainConfig, ns), from_args(PPOConfig, ns)
+    tc, pc, dc = from_args(TrainConfig, ns), from_args(PPOConfig, ns), from_args(DefenceConfig, ns)
     if tc.smoke:
         apply_smoke(tc, pc)
         # Values the user set explicitly on the CLI win over the smoke defaults.
@@ -67,11 +67,11 @@ def parse_args(argv: list[str] | None = None) -> tuple[TrainConfig, PPOConfig]:
                 for cfg in (tc, pc):
                     if hasattr(cfg, k):
                         setattr(cfg, k, v)
-    return tc, pc
+    return tc, pc, dc
 
 
 def main(argv: list[str] | None = None) -> dict:
-    tc, pc = parse_args(argv)
+    tc, pc, dc = parse_args(argv)
     set_seed(tc.seed)
     name = tc.run_name or f"{tc.env}_n{tc.n_drones}_{tc.defence}_s{tc.seed}" + ("_smoke" if tc.smoke else "")
     run_dir = Path(tc.run_root) / name
@@ -83,10 +83,12 @@ def main(argv: list[str] | None = None) -> dict:
     elif tc.resume:
         print(f"--resume given but no checkpoint in {ckpt_dir}; starting fresh")
     run_dir.mkdir(parents=True, exist_ok=True)
-    config = {"train": asdict(tc), "ppo": asdict(pc), "argv": sys.argv[1:] if argv is None else argv}
+    config = {"train": asdict(tc), "ppo": asdict(pc), "defence": asdict(dc), "argv": sys.argv[1:] if argv is None else argv}
     (run_dir / "config.json").write_text(json.dumps(config, indent=2))
 
-    spec = EnvSpec(tc.env, tc.n_drones, kwargs=json.loads(tc.env_kwargs))
+    defence = build_defence(tc.defence, dc)
+    seed_defence(defence, tc.seed)
+    spec = EnvSpec(tc.env, tc.n_drones, kwargs=json.loads(tc.env_kwargs), obs_aug=defence.obs_aug)
     logger = RunLogger(run_dir, config, mode=tc.wandb, project=tc.wandb_project, run_name=name,
                        resume_id=payload.get("wandb_id") if payload else None)
     print(f"run {name}: {pc.num_updates} updates x {pc.batch_steps} env steps, {pc.num_envs} envs, "
@@ -94,8 +96,9 @@ def main(argv: list[str] | None = None) -> dict:
     t0 = time.time()
     try:
         res = train(pc, spec, tc.seed, str(ckpt_dir), logger=logger, resume_payload=payload,
-                    extra_meta={"defence": tc.defence})
-        ev = evaluate(res.agent, res.normalizer, spec, tc.eval_episodes, tc.seed)
+                    perturb_fn=defence.perturb_fn, extra_loss_fn=defence.extra_loss_fn,
+                    extra_meta={"defence": tc.defence, "defence_config": asdict(dc)})
+        ev = evaluate(res.agent, res.normalizer, spec.without_aug(), tc.eval_episodes, tc.seed)  # clean eval
         logger.log({f"eval/{k}": v for k, v in ev["mean"].items()}, step=res.global_step)
     finally:
         logger.close()

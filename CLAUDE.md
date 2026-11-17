@@ -75,6 +75,8 @@ python scripts/benchmark_speed.py --smoke          # env throughput
 python scripts/train.py --env pybullet --n-drones 2 --seed 0 --defence none --smoke   # < 1 min
 python scripts/train.py --env pybullet --n-drones 2 --seed 0 --total-steps 200000     # ~12 min locally
 python scripts/train.py ... --resume          # continue from results/runs/<run>/checkpoints/latest.pt
+python scripts/train.py --defence pgd_at --eps 0.5 --smoke                         # defences: none noise pgd_at sa_reg ramp_aug
+python scripts/benchmark_defences.py --smoke                                       # per-update overhead of each defence
 python scripts/attack_eval.py --smoke                                               # attack + detector pipeline, < 1 min
 python scripts/attack_eval.py --runs results/runs/<run> --attacks configs/attacks_m4.yaml --episodes 20 --name <name>
 ```
