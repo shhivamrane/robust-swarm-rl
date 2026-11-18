@@ -15,7 +15,10 @@ Hypothesis statistics (RESEARCH.md):
 * **H2** (one compromised drone degrades the swarm): for 1-of-N attacks, the error of the
   *uncompromised* drone(s) relative to their clean error, and the success rate.
 * **H3** (the most damaging ramps are the least detectable): Spearman correlation across ramp
-  configs between damage (clean return - attacked return) and detection rate; H3 predicts < 0.
+  configs between damage (as a fraction of clean return) and detection rate; H3 predicts < 0.
+
+``retention`` = attacked return / the same seed's clean return separates robustness from the
+clean-performance cost of a defence; H1 gains are reported on both return and retention.
 """
 
 from __future__ import annotations
@@ -79,12 +82,17 @@ def per_seed(df: pd.DataFrame) -> pd.DataFrame:
     s["clean_pos_error"] = [clean["pos_error"].get((d, st, sd), np.nan)
                             for d, st, sd in zip(s["defence"], s["stage"], s["model_seed"], strict=True)]
     s["damage"] = s["clean_return"] - s["return"]
+    # Robustness net of clean cost: fraction of the model's own clean return kept under attack,
+    # and damage as a fraction of clean return (comparable across 8 s and 30 s episodes).
+    s["retention"] = s["return"] / s["clean_return"]
+    s["damage_frac"] = s["damage"] / s["clean_return"]
     return s
 
 
 def across_seeds(seed_df: pd.DataFrame, metrics: Iterable[str] | None = None) -> pd.DataFrame:
     """Mean, std, median, q25, q75 across seeds for each (defence, stage, attack)."""
-    metrics = list(metrics or (*METRICS, "time_to_detect", "undetected_return", "damage"))
+    metrics = list(metrics or (*METRICS, "time_to_detect", "undetected_return", "damage", "retention",
+                               "damage_frac"))
     keys = ["defence", "stage", "attack", "family", "targets", "eps"]
     g = seed_df.groupby(keys, dropna=False)
     out = g.size().rename("seeds").to_frame()
@@ -191,7 +199,7 @@ def h2_spillover(seed_df: pd.DataFrame, n_boot: int = 5000) -> pd.DataFrame:
 def h3_correlation(seed_df: pd.DataFrame, n_boot: int = 5000) -> pd.DataFrame:
     """Spearman(damage, detection rate) across ramp configs, per defence and stage, and pooled."""
     sub = seed_df[seed_df["family"].isin(RAMPS)]
-    cfg = sub.groupby(["defence", "stage", "attack"])[["damage", "detected"]].mean().reset_index()
+    cfg = sub.groupby(["defence", "stage", "attack"])[["damage_frac", "detected"]].mean().reset_index()
 
     def spearman(x: np.ndarray, y: np.ndarray) -> float:
         if np.std(x) == 0 or np.std(y) == 0:
@@ -202,7 +210,7 @@ def h3_correlation(seed_df: pd.DataFrame, n_boot: int = 5000) -> pd.DataFrame:
     groups = [(d, st, g) for (d, st), g in cfg.groupby(["defence", "stage"])]
     groups += [("all", st, g) for st, g in cfg.groupby("stage")]
     for d, st, g in groups:
-        x, y = g["damage"].to_numpy(), g["detected"].to_numpy()
+        x, y = g["damage_frac"].to_numpy(), g["detected"].to_numpy()
 
         def stat(r: np.random.Generator, x=x, y=y) -> float:
             i = r.integers(0, len(x), len(x))
@@ -210,9 +218,12 @@ def h3_correlation(seed_df: pd.DataFrame, n_boot: int = 5000) -> pd.DataFrame:
         rho = spearman(x, y)
         ci = bootstrap_ci(stat, n_boot) if np.isfinite(rho) else (float("nan"), float("nan"))
         stealthy = g[g["detected"] <= 0.2]
+        loud = g[g["detected"] > 0.2]
         rows.append({"defence": d, "stage": st, "configs": len(g), "spearman": rho, "ci": ci,
-                     "mean_damage_stealthy(det<=20%)": stealthy["damage"].mean() if len(stealthy) else np.nan,
-                     "mean_damage_detected(det>20%)": g[g["detected"] > 0.2]["damage"].mean()})
+                     "stealthy_configs(det<=20%)": len(stealthy),
+                     "damage_frac_stealthy": stealthy["damage_frac"].mean() if len(stealthy) else np.nan,
+                     "max_damage_frac_stealthy": stealthy["damage_frac"].max() if len(stealthy) else np.nan,
+                     "damage_frac_detected": loud["damage_frac"].mean() if len(loud) else np.nan})
     return pd.DataFrame(rows)
 
 

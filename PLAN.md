@@ -123,8 +123,14 @@ Tasks
 - [x] If scope was reduced, run on MPE too and label every result by env (not needed: the full PyBullet sweep fits on Kaggle, so no MPE runs)
 
 Acceptance
-- [ ] Headline table printed
-- [ ] Plain verdict on H1, H2, H3: supported / unsupported / inconclusive
+- [x] Headline table printed (`results/aggregate.md`, `docs/eval_m6.md`)
+- [x] Plain verdict on H1, H2, H3: supported / unsupported / inconclusive (H1 unsupported, H2 supported, H3 unsupported as stated; see below)
+
+**Result (preliminary, 25 Kaggle eval kernels, all complete; 5 defences × 5 seeds × 150 configs, 156,750 episodes; `docs/eval_m6.md`):**
+- **H1 unsupported.** The l_inf defences keep slightly *more* of their return against ramps than against PGD: the gain gap (PGD minus ramps) in retention is noise −0.07 [−0.10, −0.03] and pgd_at −0.06 [−0.10, −0.02]. Neither restores success under GPS attacks (0–8% under a 0.2 m step or a harm-seeking ramp). At ε ≤ 0.2, PGD barely hurts even vanilla (success ≥ 0.95).
+- **H2 supported.** With one drone spoofed, the uncompromised drone's error is 13× its clean error for vanilla [11, 16], and swarm success is 7%. A single Byzantine liar takes vanilla success to 0.14 with 1% detected.
+- **H3 unsupported as stated.** Damage and detection rate are positively rank-correlated for every defence (0.60–0.89, CIs above 0). In 30 s episodes, configs detected ≤ 20% of the time still cost 28–34% of clean return (2 cm/s ramp on all drones: 68% crashes, 5% detected).
+- **Other findings:** l_inf attacks that hurt (ε ≥ 0.3) are 100% detected. sa_reg's high retention comes with clean success of only 0.37, i.e. insensitivity. ramp_aug did not improve ramp robustness (+0.05 [−0.12, 0.20]).
 
 ## M7 — Figures + GIFs
 
