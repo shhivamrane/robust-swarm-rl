@@ -135,16 +135,16 @@ Acceptance
 ## M7 — Figures + GIFs
 
 Tasks
-- [ ] Return/success vs PGD ε per defence
-- [ ] Success vs ramp rate + rate × cap heatmap per defence (key mismatch figure)
-- [ ] Grouped bars: worst-case l_inf vs worst-case physical per defence
-- [ ] One-of-N vs all-N comparison
-- [ ] Impact vs detectability scatter
-- [ ] Training curves per defence
-- [ ] 3 side-by-side PyBullet GIFs (clean, PGD, stealthy ramp) on the best defence, spoofed vs true position drawn; each < 8 MB in `media/`
+- [x] Return/success vs PGD ε per defence (`fig1_pgd_eps`: retention + success, PGD-KL on all drones, RESEARCH.md ε ≤ 0.2 budget shaded)
+- [x] Success vs ramp rate + rate × cap heatmap per defence (key mismatch figure) (`fig2_ramp_rate`: success and retention, 8 s and 30 s grids; `fig2b_ramp_heatmap` shows retention, because success is ~0 in almost every cell)
+- [x] Grouped bars: worst-case l_inf vs worst-case physical per defence (`fig3_worst_case`: retention and success; l_inf split into ε ≤ 0.2 and all ε)
+- [x] One-of-N vs all-N comparison (`fig4_one_vs_all`: success for 4 attacks plus the H2 spill-over ratio)
+- [x] Impact vs detectability scatter (`fig5_detectability`: one point per defence × config, 8 s and 30 s panels, stealthy band ≤ 20% detected)
+- [x] Training curves per defence (`fig6_training`: training-episode return/success from progress.csv. Clean eval was only logged at the end of training, so these returns include each defence's own training perturbation)
+- [x] 3 side-by-side PyBullet GIFs (clean, PGD, stealthy ramp) on the best defence, spoofed vs true position drawn; each < 8 MB in `media/` (`clean.gif` 0.45 MB, `pgd.gif` 0.57 MB, `stealthy_ramp.gif` 0.73 MB; vanilla on the left, PGD-AT on the right; a red ghost marks the believed GPS fix. In the 30 s, 2 cm/s ramp, vanilla collides at 19.5 s and PGD-AT survives this episode, while the sweep says both crash in most episodes, so this is one episode, not a trend)
 
 Acceptance
-- [ ] Figures in `figures/` as PDF + PNG, colour-blind-safe, consistent defence colours, CIs shown
+- [x] Figures in `figures/` as PDF + PNG, colour-blind-safe, consistent defence colours, CIs shown (`python scripts/make_figures.py`; bootstrap 95% CIs over the 5 seeds; vanilla is neutral grey, and the 4 hues pass the dataviz palette validator on all pairs, with markers/line styles as a second cue; tests in `tests/test_figures.py`)
 
 ## M8 — README + report
 
@@ -185,3 +185,5 @@ Acceptance
 - 2026-11-17 (M5): Same 3M-step budget for every defence (fair comparison). The vanilla group is the M3 baseline runs, which use identical PPO settings.
 - 2026-11-18 (M6): **Long-episode ramp supplement.** In 8 s episodes a 0.05 m/s ramp only reaches ~0.35 m, so caps never bind and the slow end of the rate range is barely tested. A second stage reruns slow ramps (0.02/0.05/0.2 m/s) and RigidShift in 30 s episodes, 20 episodes each, with the detector re-calibrated on 30 s clean episodes. The main 8 s grid is unchanged.
 - 2026-11-18 (M6): **Statistics.** The seed (trained model) is the unit: episodes are averaged within a seed first. H1 gain = mean attacked return of the defence minus vanilla's, averaged over the family's configs (PGD-KL/value all ε; ramps + RigidShift), bootstrap over seeds within each defence. H3 = Spearman(damage, detection rate) across ramp configs.
+- 2026-11-18 (M7): **Best defence for the GIFs = PGD-AT.** It has the highest worst-case l_inf return among the defences that keep clean success near 1.0. SA-reg retains more return, but succeeds on only 37% of clean flights (insensitivity rather than robustness, see docs/eval_m6.md). GIFs use model seed 0 on the first M6 eval env seed.
+- 2026-11-18 (M7): Figure palette: vanilla is neutral grey #4a4a4a, noise #2a78d6, pgd_at #e34948, sa_reg #1baf7a, ramp_aug #eda100. These were chosen because 5 hues failed the all-pairs normal-vision/CVD check, while grey plus 4 hues passes.

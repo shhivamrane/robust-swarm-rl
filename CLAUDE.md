@@ -81,6 +81,8 @@ python scripts/attack_eval.py --smoke                                           
 python scripts/attack_eval.py --runs results/runs/<run> --attacks configs/attacks_m4.yaml --episodes 20 --name <name>
 python scripts/aggregate.py --smoke                                                 # M6 aggregation on synthetic data
 python scripts/aggregate.py                      # results/runs/eval_*/ -> results/summary.parquet + aggregate.md
+python scripts/make_figures.py [--smoke]         # M7 figures -> figures/*.pdf + *.png (from summary_seeds.parquet)
+python scripts/make_gifs.py [--smoke]            # M7 PyBullet GIFs (vanilla vs PGD-AT) -> media/*.gif
 ```
 
 Attacks: `swarm_robust.attacks.make_attack(name, **params)`, with the interface, design choices and scale decision in `docs/attacks.md`. Outputs go to `results/attack_eval/<name>/` (`episodes.csv`, `summary.md`). Envs are created with `swarm_robust.envs.make_env("pybullet" | "mpe", n_agents=N)`. The observation layout is in `docs/obs_layout.md`. The PyBullet env takes a 3-D velocity action and uses an `exp` distance reward (see the decisions log in PLAN.md). Env settings can be overridden with `--env-kwargs '{"reward_type": "upstream"}'`. Trained policies load with `swarm_robust.algos.ppo.load_policy(ckpt_dir)`, and `swarm_robust.eval.rollout.evaluate` runs them, optionally under an attack.
