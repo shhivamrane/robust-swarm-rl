@@ -9,7 +9,7 @@ the four hues pass the colour-blind validator, and markers/line styles are a sec
 Error bars and bands are bootstrap 95% CIs of the mean over the 5 training seeds.
 
 Figures:
-1. fig1_pgd_eps        retention + success vs PGD eps (RESEARCH.md budget shaded)
+1. fig1_pgd_eps        retention + success vs PGD eps (prior-work budget shaded)
 2. fig2_ramp_rate      success + retention vs GPS ramp rate (8 s grid and 30 s grid)
    fig2b_ramp_heatmap  retention over rate x cap, per defence (8 s grid)
 3. fig3_worst_case     worst-case l_inf vs worst-case physical, per defence
@@ -144,7 +144,7 @@ def fig_pgd_eps(seeds: pd.DataFrame, out: Path, n_boot: int) -> list[Path]:
         for d in DEFENCES:
             errline(ax, series(df[df["defence"] == d], "eps", metric, n_boot), "eps", d)
         ax.axvspan(0, ag.RESEARCH_EPS_MAX, color="#9a9a9a", alpha=0.12, lw=0)
-        ax.text(0.01, 0.03, "RESEARCH.md\nbudget (ε ≤ 0.2)", transform=ax.get_xaxis_transform(), fontsize=7,
+        ax.text(0.01, 0.03, "prior-work\nbudget (ε ≤ 0.2)", transform=ax.get_xaxis_transform(), fontsize=7,
                 color=MUTED, va="bottom")
         ax.set_xlabel("PGD ε (normalised obs units, all drones attacked)")
         ax.set_ylabel(ylab)

@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this code or results, please cite it as below."
+title: "Does l_inf Robustness Protect Drone Swarms from Realistic GPS Spoofing? A Threat-Model Mismatch Study"
+authors:
+  - family-names: Rane
+    given-names: Shivam
+version: "0.1.0"
+date-released: "2026-11-20"
+license: MIT
+keywords:
+  - robust reinforcement learning
+  - GPS spoofing
+  - drone swarms
+  - adversarial robustness

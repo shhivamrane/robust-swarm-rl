@@ -28,3 +28,6 @@ kaggle/**/output/
 .DS_Store
 desktop.ini
 Thumbs.db
+
+# Paper build artefacts
+paper/overleaf_upload.zip

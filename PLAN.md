@@ -149,9 +149,9 @@ Acceptance
 ## M8 — README + report
 
 Tasks
-- [ ] README rewrite: TL;DR + headline, GIF, motivation, threat-model table with sources, method, results, limitations, reproduction commands, citations
-- [ ] `report/report.md` (4-6 page arXiv-style): abstract → future work
-- [ ] `CITATION.cff`, MIT `LICENSE`
+- [x] README rewrite: TL;DR + headline, GIF, motivation, threat-model table with sources, method, results, limitations, reproduction commands, citations
+- [x] `report/report.md` (4-6 page arXiv-style): abstract → future work. Done as LaTeX instead, `paper/main.tex` + `paper/refs.bib` (arXiv/venues need LaTeX). Bib entries verified against Crossref/arXiv (CurAd confirmed as IEEE Trans. Reliability). PDF built locally from main.tex with reportlab (no TeX install): `paper/paper.pdf`, 14 pages. Second literature pass added 5 refs (SwarmFuzz extended, AMI, MinMax, single-agent poisoning, Standen survey). Repo URL to add once the GitHub repo exists.
+- [x] `CITATION.cff`, MIT `LICENSE`. Also `paper/project_summary.pdf` (2-page summary for faculty).
 - [ ] 5 accurate SOP/resume bullets
 
 Acceptance

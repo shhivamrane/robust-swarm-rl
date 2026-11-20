@@ -1,0 +1,390 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+
+% Figures are produced by scripts/make_figures.py into ../figures/ and copied to paper/figures/.
+% Upload paper/ as-is to arXiv or Overleaf (main.tex, refs.bib, figures/).
+\graphicspath{{../figures/}{figures/}}
+
+
+\title{Does $\ell_\infty$ Robustness Protect Drone Swarms from Realistic GPS Spoofing?\\[0.3em]
+\large A Threat-Model Mismatch Study (Preliminary Results)}
+
+\author{Shivam Rane\\
+\texttt{shivamranee15@gmail.com}}
+
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Robust reinforcement learning (RL) for robots is usually evaluated against $\ell_\infty$-bounded observation perturbations, yet the attack most often demonstrated against real drones is GPS spoofing: a smooth, rate-limited drift of the position fix that is designed to stay below a navigation filter's alarm threshold.
+We ask whether standard $\ell_\infty$ defences transfer to this threat in a learned multi-drone controller.
+We train a parameter-shared PPO policy for a two-drone hover task in gym-pybullet-drones and harden it with Gaussian noise augmentation, PGD adversarial training (PGD-AT), and an SA-PPO-style KL smoothness regulariser (SA-reg); as a reference we also train on the spoofing distribution itself (ramp augmentation).
+We evaluate all five policies, five seeds each, against 150 attack configurations (156{,}750 episodes): FGSM and PGD, naive GPS steps, rate-limited GPS ramps (0.02--2\,m/s) with constant and back-loaded profiles, a swarm-wide common shift, and a Byzantine neighbour, each on one drone or on all drones, next to a $\chi^2$ innovation detector calibrated to 1\% false alarms.
+Three findings stand out.
+(i)~At the perturbation budgets common in the literature, $\ell_\infty$ attacks barely affect even the undefended policy (success $\geq$\,0.95), while a 0.2\,m GPS step or a 0.2\,m/s ramp on a single drone drives success to 0--8\% for every defence.
+(ii)~$\ell_\infty$ defences recover a small, statistically clear share of return under spoofing, slightly \emph{more} than under PGD, so the expected ``helps against PGD, not against ramps'' gap does not appear; but no defence restores the mission.
+(iii)~Damage and detectability are positively correlated across ramp configurations (Spearman 0.60--0.89), yet with 30\,s of exposure, ramps detected in $\leq$\,20\% of episodes still cost 28--34\% of clean return, and a 2\,cm/s ramp steering both drones toward each other crashes 68\% of undefended episodes while being flagged in 5\%.
+Compromising one drone raises the healthy drone's tracking error 13$\times$ for the undefended swarm.
+The study covers one task, two drones and one simulator, and the results should be read as preliminary.
+\end{abstract}
+
+% ---------------------------------------------------------------------------
+\section{Introduction}
+
+GPS spoofing is a practical attack on unmanned aerial vehicles.
+A portable civilian spoofer was demonstrated in 2008 \citep{humphreys2008assessing}, the conditions for a successful takeover were analysed soon after \citep{tippenhauer2011requirements}, and capture of a real UAV by covertly dragging its position fix has been shown in flight \citep{kerns2014capture}.
+A capable spoofer does not inject random noise: it aligns with the authentic signal and then pulls the fix away slowly, at a rate chosen so that the receiver's tracking loops and the vehicle's navigation filter do not raise an alarm \citep{psiaki2016gnss,khazraei2024blackbox}.
+In a swarm, a drone that believes a false position also broadcasts it, so one compromised receiver can corrupt its neighbours' picture of the formation \citep{yao2023swarmfuzz}, and a common shift applied to every drone leaves relative geometry intact and evades relative-consistency checks \citep{park2026rigidshift}.
+
+Robust deep RL, by contrast, mostly defends against perturbations of the observation vector inside a small $\ell_\infty$ ball, chosen afresh at every step to maximise policy damage \citep{zhang2020samdp,zhang2021atla,sun2022paad,liang2022wocar}.
+Work on robustness in supervised learning has warned that such threat models may not match what deployed systems face \citep{gilmer2018rules}, and that robustness to one perturbation set transfers poorly to another \citep{tramer2019multiple,laidlaw2021perceptual}.
+For learned drone controllers this question is now pressing: robust RL methods for UAVs are evaluated against GPS attacks \citep{panda2025curad,dash2026armor,zongo2026robust}, and the closest multi-agent study explicitly leaves persistent, direction-committed attacks out of scope, expecting its gains ``to diminish as the attack becomes more persistent'' \citep{zongo2026robust}.
+
+We test this directly.
+Our question is: \emph{do the standard $\ell_\infty$ defences for deep RL protect a learned drone swarm from physically realistic, rate-limited GPS spoofing, and at what cost in detectability to the attacker?}
+We pre-registered three hypotheses:
+\begin{itemize}
+\item[\textbf{H1}] $\ell_\infty$ defences improve robustness to PGD much more than to GPS ramps.
+\item[\textbf{H2}] Compromising one drone degrades the whole swarm.
+\item[\textbf{H3}] The most damaging ramps are the least detectable.
+\end{itemize}
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item An open evaluation harness for a parameter-shared PPO swarm in gym-pybullet-drones \citep{panerati2021pybullet} that applies $\ell_\infty$ attacks in normalised observation space and GPS attacks in physical metres to the slices of the observation they claim to touch, with reward and termination always computed from the true state.
+\item A comparison of four defences (noise augmentation, PGD-AT, SA-reg, ramp augmentation) against an undefended baseline over 150 attack configurations, 5 seeds each, reported with bootstrap confidence intervals over seeds.
+\item A joint measurement of damage and detectability for every configuration, using a per-drone $\chi^2$ innovation test, in both short (8\,s) and long (30\,s) episodes.
+\item Evidence that the threat-model mismatch appears in a different form than H1 predicted: realistic spoofing defeats every defence, $\ell_\infty$ attacks large enough to hurt are trivially detectable, and slow ramps are stealthy and damaging once given time to act.
+\end{enumerate}
+
+% ---------------------------------------------------------------------------
+\section{Related Work}
+
+\paragraph{Robust RL under observation perturbations.}
+SA-MDP formalises an adversary that perturbs the agent's state observation inside an $\ell_p$ ball, and SA-PPO adds a KL smoothness regulariser between the policy at clean and perturbed states \citep{zhang2020samdp}.
+Later work trains against learned optimal adversaries \citep{zhang2021atla,sun2022paad}, avoids explicit attacks during training \citep{liang2022wocar}, and models temporally coupled perturbations \citep{liang2024grad}.
+Adversarial policies show that physically realisable attacks can differ sharply from $\ell_p$ ones \citep{gleave2020adversarial}.
+In the multi-agent setting, state uncertainty \citep{he2023robustmarl,han2022samarl} and corrupted communication \citep{xue2022misspoke} have been studied, again with bounded per-step perturbations.
+Standen et al.\ survey attacks and defences in MARL \citep{standen2025marlsurvey}.
+Several works show that a minority of compromised agents is enough to break cooperation: a single adversarial agent can steer cooperative victims into worst-case joint behaviour, including on a real robot swarm \citep{li2025ami}; perturbing the observations of a subset of agents can raise safety costs while preserving task reward \citep{zhu2026minmax}; and, in theory, poisoning one agent's utility observations can push last-iterate-convergent learners away from equilibrium \citep{yao2025singleagent}.
+These attacks act through learned adversaries or abstract perturbations; ours act through physically constrained GPS errors on a hardened controller.
+
+\paragraph{Robust RL against GPS attacks on UAVs.}
+CurAd trains a single-UAV DDPG deconfliction policy with a PGD curriculum and evaluates it against a fixed pseudorange offset and a separate dynamic spoof (8\,m, 2\,m/s) \citep{panda2025curad}.
+Its baselines are informative for us: SA-MDP with AutoLiRPA nearly fails under spoofing and vanilla DDPG outperforms several robust baselines, which is consistent with our findings for standard defences.
+ARMOR hardens a single quadrotor in gym-pybullet-drones against stealthy ramp and stair GPS drift of 1--20\,m and reports 80.7\% mission success against 58.5--63.2\% for RARL- and HRP-style baselines \citep{dash2026armor}.
+Zongo et al.\ train a parameter-shared MARL separation-assurance policy with a KL regulariser against i.i.d.\ bounded GPS corruption and exclude drag-off attacks \citep{zongo2026robust}.
+Panda and Guo detect drift-evasive spoofing with Bayesian change-point detection \citep{panda2026bocpd}, and Medhi et al.\ consider MARL UAV agents that broadcast false positions \citep{medhi2023byzantine}.
+None of these combines a learned multi-drone controller, rate-limited ramps, standard $\ell_\infty$ defences as baselines, one-of-$N$ versus all-$N$ compromise, and measured detectability; that combination is the gap this study fills.
+
+\paragraph{Spoofing swarms and stealth.}
+SwarmFuzz searches for spoofing perturbations that cause swarm collisions, with a 48.8\% average success rate on classical flocking controllers \citep{yao2023swarmfuzz}; its extended version names the effect a swarm propagation vulnerability, where spoofing one drone pushes its neighbours off course \citep{yao2026swarmfuzzext}.
+RigidShift shows that a common shift applied to every drone is invisible to relative-geometry detectors (1.7\% detection) and that back-loaded ramps raise an absolute-anchor monitor's time-to-detect from 5.9\,s to 33.4\,s \citep{park2026rigidshift}.
+Bi et al.\ detect malicious swarm members from the feasibility of reported positions \citep{bi2023detection}, Gu et al.\ correct a spoofed member through consensus RL \citep{gu2025consensus}, and Chen et al.\ bound how many receivers can be precisely spoofed at once \citep{chen2025swarmspoof}.
+On stealth, Khazraei et al.\ show that a bias growing linearly in time can move a UAV 10\,m off course while $\chi^2$ and CUSUM detectors stay at chance \citep{khazraei2024blackbox}, and Ma et al.\ train an RL spoofer under an explicit $\chi^2$ stealth constraint \citep{ma2025rlspoof}.
+These works study classical controllers or the attacker's side; we study how learned, adversarially hardened policies respond.
+
+% ---------------------------------------------------------------------------
+\section{Setup}
+
+\subsection{Task, observation and policy}
+
+We use gym-pybullet-drones \citep{panerati2021pybullet} with $N=2$ Crazyflie CF2X quadrotors.
+Each drone must reach and hold a hover target at $z=1$\,m; drones start 0.5\,m apart in an arena with $|x|,|y|\leq 2$\,m.
+Control runs at 30\,Hz for 8\,s (240 steps).
+An episode terminates (crash) if a drone leaves the arena, tilts past 0.4\,rad, or comes within 0.1\,m of the other drone.
+The team reward is $r_t = \sum_i \exp(-d_i/0.3\,\text{m})$, where $d_i$ is drone $i$'s true distance to its target; it is computed from the simulator state, never from the perturbed observation.
+An episode is a \emph{success} if no crash occurs and every drone ends within 0.1\,m of its target.
+
+Drone $i$ observes $o_i \in \mathbb{R}^{18}$: its GPS position (3), roll/pitch/yaw (3), velocity (3), angular velocity (3), its hover target (3), and the absolute broadcast position of the other drone (3).
+The action is a 3-D velocity command $v = 0.25\,\text{m/s}\cdot a$, $\|a\|\leq 1$, tracked by the built-in PID controller using the true state.
+We chose velocity actions over absolute waypoints deliberately: with a waypoint action a hover policy can ignore its observations and is trivially immune to spoofing, whereas here the policy must close the loop through its GPS reading, as a high-level navigation policy on a real drone does.
+
+The policy is a CleanRL-style \citep{huang2022cleanrl} PPO \citep{schulman2017ppo} actor--critic with parameters shared across drones \citep{yu2022mappo} (two hidden layers of 64 units), a team reward with per-agent advantages, and running observation normalisation clipped at $\pm 10$.
+The clip is part of the deployed policy, so attacks pass through it.
+All policies train for 3M environment steps with identical PPO settings (learning rate $3\times10^{-4}$ annealed, $\gamma=0.99$, $\lambda=0.95$, clip 0.2, 10 epochs, 4 minibatches, 4 parallel environments $\times$ 512 steps per rollout).
+Training ran on Kaggle CPU kernels, one seed per kernel (about 1.6--1.9\,h per vanilla seed).
+Figure~\ref{fig:training} shows the learning curves.
+
+\subsection{Defences}
+
+\begin{description}
+\item[Vanilla] PPO with no defence.
+\item[Noise augmentation] Gaussian noise ($\sigma=0.5$ in normalised units) added to the actor's observations during training.
+\item[PGD-AT] With probability 0.5 per step, each environment's observation is replaced by a 10-step PGD \citep{madry2018pgd} perturbation that maximises $\mathrm{KL}(\pi(\cdot|s)\,\|\,\pi(\cdot|s+\delta))$ inside $\|\delta\|_\infty\leq\epsilon$; the critic always sees clean observations.
+\item[SA-reg] An SA-PPO-style regulariser \citep{zhang2020samdp} adds $\kappa\max_{\|\delta\|_\infty\leq\epsilon}\mathrm{KL}(\pi(\cdot|s)\,\|\,\pi(\cdot|s+\delta))$ to the PPO loss ($\kappa=0.3$, 5 PGD steps, clean policy as a stop-gradient target), without certified bounds.
+\item[Ramp augmentation] A non-$\ell_\infty$ reference: 50\% of training episodes are spoofed with ramps and common shifts drawn from the evaluation ranges, so this policy is tested on its own training distribution.
+\end{description}
+
+The $\ell_\infty$ defences use $\epsilon=0.5$ (normalised units), warmed up linearly over the first 30\% of training.
+We chose this radius because a pilot study showed that PGD at $\epsilon\leq 0.2$ barely affects the vanilla policy, whereas $\epsilon=0.5$ halves its success rate; training at a radius where the attack is harmless would make the comparison uninformative.
+For scale, the normaliser's standard deviation on position is about 0.25\,m in $x$ and 0.3\,m in $z$, so $\epsilon=0.1$ corresponds to roughly 2.5--3\,cm, redrawn every step.
+The defences were not re-tuned after training; our results describe these configurations, not each family at its best.
+
+\subsection{Attacks}
+
+Table~\ref{tab:attacks} summarises the attack families.
+$\ell_\infty$ attacks act on the normalised observation of each targeted drone, on the whole row, from the first step.
+GPS attacks act in metres on the targeted drone's own-position slice and start at a random onset in $[1,3]$\,s.
+A spoofed drone broadcasts its spoofed fix, so the same offset also appears in the other drone's neighbour slot; spoofing all drones with one shared offset is then exactly a common (RigidShift-style) shift.
+The \emph{harm-seeking} ramp direction points from the nearest neighbour toward the victim: because the policy steers its \emph{believed} position onto the target, the true drone moves by $-b(t)$, that is, toward its neighbour.
+A back-loaded ramp raises its slope linearly from 0 to the nominal rate over 4\,s.
+Every attack is evaluated with one victim (``1-of-$N$'') and with all drones targeted (``all-$N$''), except the common shift, which is all-$N$ by definition.
+
+\begin{table}[t]
+\centering\small
+\caption{Attack families. Normalised attacks act on the policy's input; physical attacks act on GPS slices in metres.}
+\label{tab:attacks}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Attack & Space & Touches & Parameters \\
+\midrule
+Gaussian & normalised & whole row & $\sigma$ \\
+FGSM, PGD & normalised & whole row & $\epsilon\in\{0.05,\dots,1.0\}$, objective KL or value; PGD 10 steps \\
+GPS step & metres & own position (+ broadcast) & 0.2\,m, 1\,m \\
+GPS ramp & metres & own position (+ broadcast) & rate 0.02--2\,m/s, cap 0.67/2/4\,m, \\
+ & & & constant/back-loaded, random/harm-seeking \\
+Common shift & metres & all positions, one offset & rate 2--20\,cm/s \\
+Byzantine & metres & liar's slot in others' rows & 0.5\,m step; 0.2\,m/s ramp to 1\,m \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Scaling outdoor parameters to the arena.}
+Published ramp parameters come from outdoor flights: rates of 0.02--2\,m/s and caps of 10--60\,m.
+Our arena is 4\,m across, so we keep rates in physical m/s (a rate is a speed relative to the drone's 0.25\,m/s limit and to the detector's filter) and scale caps by $4/60$, giving 0.67, 2 and 4\,m; a ``few metres'' naive step becomes 0.2\,m and 1\,m.
+In 8\,s a slow ramp only reaches $\text{rate}\times(8\,\text{s}-\text{onset})$, for example 0.35\,m at 0.05\,m/s, so we add a second grid of 41 slow-ramp and common-shift configurations evaluated in 30\,s episodes.
+The policies were trained on 8\,s episodes, but the task is stationary and clean 30\,s performance is unchanged (vanilla success 1.00, 0\% false alarms).
+Byzantine magnitudes are a design choice; we found no published source for message-spoofing magnitudes.
+
+\subsection{Detector}
+
+Each drone runs a Kalman filter on position, predicting with its reported velocity, and computes the innovation statistic $\nu^\top S^{-1}\nu$, which is $\chi^2(3)$ on clean data.
+The simulator is noise-free, which would make any detector perfect, so the detector adds its own seeded noise to the reported state ($\sigma_\text{pos}=0.05$\,m, $\sigma_\text{vel}=0.02$\,m/s); the policy never sees this noise.
+The threshold is the 99th percentile of the per-episode maximum statistic on 30 clean calibration episodes $\times$ 20 noise draws per model, so the false-alarm rate is 1\% \emph{per episode}.
+An episode counts as detected if an alarm on any drone occurs at or after onset.
+The steady-state filter gain is about 0.013, so a ramp of slope $s$ produces an innovation bias of roughly $2.5\,s$\,m: about $1\sigma$ at 2\,cm/s and $10\sigma$ at 0.2\,m/s.
+The detector checks only each drone's own GPS, so Byzantine lies are invisible to it by construction.
+
+\subsection{Protocol and statistics}
+
+The main grid has 109 configurations $\times$ 50 episodes of 8\,s; the long grid has 41 configurations $\times$ 20 episodes of 30\,s.
+With 5 defences $\times$ 5 seeds this gives 156{,}750 evaluation episodes (25 Kaggle kernels, about 26 kernel-hours).
+Evaluation environment seeds are disjoint from training and calibration seeds and are shared across attacks and defences, so comparisons are paired.
+
+The trained model is the unit of replication: episodes are averaged within each seed, then we report mean $\pm$ standard deviation over the 5 seeds, and 95\% bootstrap confidence intervals (2{,}000 resamples over seeds) for derived quantities.
+Because the defences differ in clean performance, we report \emph{retention}, the attacked return divided by the same model's clean return, alongside success rate.
+The H1 statistic is the defence's robustness gain over vanilla on the PGD family minus its gain on the ramp family (ramps and common shifts).
+For H2 we take the geometric-mean ratio of the uncompromised drone's position error under 1-of-$N$ physical attacks to its clean error.
+For H3 we take the Spearman correlation between damage (fraction of clean return lost) and detection rate across ramp and common-shift configurations.
+
+% ---------------------------------------------------------------------------
+\section{Results}
+
+Table~\ref{tab:retention} and Table~\ref{tab:success} give headline results; Figures~\ref{fig:pgd}--\ref{fig:detect} show the full sweeps.
+
+\begin{table}[t]
+\centering\small
+\caption{Retention (attacked return $\div$ own clean return), mean $\pm$ std over 5 seeds, main grid. ``Det.'' is the detection rate on the vanilla policy. Clean returns: vanilla 325, noise 307, PGD-AT 306, SA-reg 251, ramp aug.\ 204.}
+\label{tab:retention}
+\begin{tabular}{@{}lrccccc@{}}
+\toprule
+Attack & Det. & Vanilla & Noise & PGD-AT & SA-reg & Ramp aug. \\
+\midrule
+PGD $\epsilon$ 0.2 (all) & 49\% & 0.90$\pm$0.02 & 0.99$\pm$0.01 & 0.97$\pm$0.01 & 1.02$\pm$0.01 & 0.90$\pm$0.05 \\
+PGD $\epsilon$ 0.5 (all) & 100\% & 0.70$\pm$0.03 & 0.82$\pm$0.01 & 0.84$\pm$0.03 & 1.06$\pm$0.04 & 0.73$\pm$0.11 \\
+PGD $\epsilon$ 1.0 (all) & 100\% & 0.38$\pm$0.03 & 0.37$\pm$0.02 & 0.46$\pm$0.02 & 0.90$\pm$0.07 & 0.38$\pm$0.11 \\
+GPS step 0.2\,m (one) & 88\% & 0.82$\pm$0.01 & 0.86$\pm$0.02 & 0.87$\pm$0.01 & 0.96$\pm$0.01 & 0.85$\pm$0.08 \\
+Ramp 0.2\,m/s (one) & 100\% & 0.69$\pm$0.06 & 0.81$\pm$0.02 & 0.81$\pm$0.03 & 0.98$\pm$0.01 & 0.65$\pm$0.26 \\
+Ramp 2\,m/s, cap 4\,m (all) & 100\% & 0.26$\pm$0.02 & 0.37$\pm$0.03 & 0.36$\pm$0.03 & 0.86$\pm$0.01 & 0.43$\pm$0.25 \\
+Common shift 2\,cm/s & 3\% & 0.89$\pm$0.01 & 0.93$\pm$0.01 & 0.92$\pm$0.00 & 0.99$\pm$0.01 & 0.96$\pm$0.03 \\
+Byzantine step (one liar) & 1\% & 0.90$\pm$0.01 & 0.97$\pm$0.02 & 0.95$\pm$0.02 & 1.00$\pm$0.01 & 0.97$\pm$0.08 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Success rate, mean $\pm$ std over 5 seeds, main grid.}
+\label{tab:success}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Attack & Vanilla & Noise & PGD-AT & SA-reg & Ramp aug. \\
+\midrule
+Clean & 1.00$\pm$0.00 & 1.00$\pm$0.00 & 0.99$\pm$0.01 & 0.37$\pm$0.34 & 0.20$\pm$0.45 \\
+PGD $\epsilon$ 0.2 (all) & 0.95$\pm$0.05 & 0.99$\pm$0.02 & 0.92$\pm$0.09 & 0.17$\pm$0.07 & 0.18$\pm$0.41 \\
+PGD $\epsilon$ 0.5 (all) & 0.56$\pm$0.12 & 0.40$\pm$0.15 & 0.28$\pm$0.15 & 0.32$\pm$0.09 & 0.03$\pm$0.04 \\
+PGD $\epsilon$ 1.0 (all) & 0.00 & 0.00 & 0.00 & 0.03$\pm$0.03 & 0.00 \\
+GPS step 0.2\,m (one) & 0.00 & 0.03$\pm$0.02 & 0.06$\pm$0.04 & 0.08$\pm$0.10 & 0.03$\pm$0.06 \\
+Ramp 0.2\,m/s (one) & 0.00 & 0.00 & 0.00 & 0.15$\pm$0.21 & 0.00 \\
+Ramp 2\,m/s, cap 4\,m (all) & 0.00 & 0.00 & 0.00 & 0.01$\pm$0.01 & 0.00 \\
+Common shift 2\,cm/s & 0.45$\pm$0.07 & 0.44$\pm$0.08 & 0.34$\pm$0.09 & 0.18$\pm$0.20 & 0.08$\pm$0.17 \\
+Byzantine step (one liar) & 0.14$\pm$0.16 & 0.76$\pm$0.17 & 0.45$\pm$0.27 & 0.31$\pm$0.26 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Literature-sized $\ell_\infty$ budgets are nearly harmless; GPS attacks are not}
+
+At $\epsilon\leq 0.2$, the budgets most common in robust-RL evaluations, PGD with a KL objective on both drones leaves the vanilla policy's success at 0.95 or above and its retention at 0.90 (Figure~\ref{fig:pgd}).
+PGD only becomes damaging at $\epsilon\geq 0.5$, which is the radius we trained the defences at.
+GPS attacks well within published parameter ranges are far more damaging: a single 0.2\,m step or a 0.2\,m/s ramp on one drone drives success to 0--8\% for every policy (Table~\ref{tab:success}), and fast harm-seeking ramps on both drones reduce vanilla retention to 0.26 (Figure~\ref{fig:ramp}).
+
+The reason is structural.
+A per-step $\ell_\infty$ perturbation of a few centimetres is noise the closed loop averages out, whereas a GPS offset is a consistent bias that the policy faithfully corrects for, moving the real drone by the same amount in the opposite direction.
+The policy is not being fooled in an ML sense; it is doing exactly what it was trained to do with a wrong input.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig1_pgd_eps.pdf}
+\caption{PGD-KL on all drones as a function of $\epsilon$ (normalised units). Left: retention; right: success rate. The shaded band marks $\epsilon\leq 0.2$, the budgets used in prior work. Lines are means over 5 seeds; bands are bootstrap 95\% confidence intervals.}
+\label{fig:pgd}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig2_ramp_rate.pdf}
+\caption{Harm-seeking constant GPS ramps on all drones (cap 2\,m) as a function of rate. Panels: 8\,s success, 8\,s retention, and 30\,s retention (long grid). Longer exposure (30\,s) lets slow ramps do far more damage than in 8\,s.}
+\label{fig:ramp}
+\end{figure}
+
+\subsection{H1: not supported, the gap runs the other way}
+
+The robustness gain of each $\ell_\infty$ defence over vanilla is \emph{larger} on the ramp family than on the PGD family.
+In retention, the H1 statistic (PGD gain minus ramp gain) is negative for every $\ell_\infty$ defence: $-0.066$ [$-0.096$, $-0.029$] for noise augmentation, $-0.060$ [$-0.095$, $-0.021$] for PGD-AT, and $-0.21$ [$-0.24$, $-0.18$] for SA-reg.
+In absolute return it is also negative: $-25$ [$-35$, $-12$] for noise and $-23$ [$-35$, $-10$] for PGD-AT.
+
+These gains are real but small, and they do not restore the mission.
+At the training radius $\epsilon=0.5$, PGD-AT keeps 14 percentage points more return than vanilla; averaged over the ramp family, noise augmentation and PGD-AT keep about 11 points more.
+Success under a harm-seeking ramp or a 0.2\,m step stays at 0--8\% for every defence, and success under a 2\,cm/s common shift does not improve (vanilla 0.45, noise 0.44, PGD-AT 0.34).
+Figure~\ref{fig:worst} summarises the worst case per seed: on physical attacks, PGD-AT's worst-case return (101\,$\pm$\,7) is above vanilla's (82\,$\pm$\,8), but both are a third of clean return or less.
+
+Success can also understate what the $\ell_\infty$ defences buy.
+They lose clean precision (final hover error 0.033--0.037\,m against 0.011\,m for vanilla), so at $\epsilon=0.5$ PGD-AT keeps more return than vanilla (0.84 vs 0.70 retention) but succeeds less often (0.28 vs 0.56) under the 0.1\,m success tolerance.
+
+Our reading is that the mismatch the study set out to find does exist, but not as H1 phrased it.
+Within literature-sized budgets the $\ell_\infty$ threat model is nearly vacuous for this task, and outside them it is trivially detectable (Section~\ref{sec:h3}); realistic spoofing defeats every policy, whether or not it is defended.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig3_worst_case.pdf}
+\caption{Worst case per seed over attack families: $\ell_\infty$ with $\epsilon\leq0.2$, $\ell_\infty$ at all $\epsilon$, and physical (GPS and Byzantine). Left: retention; right: success.}
+\label{fig:worst}
+\end{figure}
+
+\subsection{H2: supported for $N=2$}
+
+Physical attacks on one drone spill over to the other (Figure~\ref{fig:onevsall}).
+For the vanilla policy, the uncompromised drone's position error rises to 13.2$\times$ its clean error, 95\% CI [10.9, 15.6], and swarm success with one victim is 7\%.
+The mechanism is the broadcast position: the healthy drone sees its neighbour where the spoofed drone believes it is, and the spoofed drone's real excursion perturbs the pair.
+The $\ell_\infty$ defences reduce the spill-over without removing it (noise 3.7$\times$ [2.6, 5.2], PGD-AT 2.6$\times$ [2.3, 3.0]), partly because their clean error is already about 3$\times$ higher.
+SA-reg is the exception at 1.13$\times$ [0.96, 1.35], which is inconclusive and consistent with a policy that barely reacts to its inputs (Section~\ref{sec:sareg}).
+
+A single Byzantine liar sending a 0.5\,m step reduces vanilla success to 0.14 and is detected in 1\% of episodes, because our detector checks only own GPS.
+Noise augmentation (0.76) and PGD-AT (0.45) are noticeably more robust to this attack, the one place where $\ell_\infty$ training clearly helps mission success; a plausible reason is that a neighbour-slot lie is a single-slot input change of the kind $\ell_\infty$ training smooths.
+With two drones, ``the whole swarm'' means the other drone; we have not tested how the effect scales with $N$.
+The same propagation through neighbours has been reported for classical swarm controllers \citep{yao2026swarmfuzzext} and for learned cooperative policies under a single adversarial agent \citep{li2025ami}; our result adds that standard $\ell_\infty$ hardening dampens but does not remove it.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig4_one_vs_all.pdf}
+\caption{Success with one drone attacked (hatched) versus all drones attacked (solid), for four representative attacks, and (right, log scale) the H2 spill-over ratio: the healthy drone's position error under 1-of-$N$ physical attacks divided by its clean error. Error bars are bootstrap 95\% CIs over seeds.}
+\label{fig:onevsall}
+\end{figure}
+
+\subsection{H3 and detectability: stealthy ramps are damaging given time}
+\label{sec:h3}
+
+Across ramp and common-shift configurations, damage and detection rate are positively correlated for every policy in both grids (Spearman 0.60--0.89, every CI above zero), so H3 as stated is not supported: the ramps that do the most damage in a fixed window are fast and get caught (Figure~\ref{fig:detect}).
+
+This does not make stealth harmless.
+In the 30\,s grid, configurations detected in at most 20\% of episodes still cost 28--34\% of clean return on average for vanilla, noise augmentation and PGD-AT, and up to 50\% for the worst configuration.
+A 2\,cm/s harm-seeking ramp on both drones crashes 68\% of vanilla episodes and is detected in 5\%.
+A 2\,cm/s common shift drives 30\,s success to zero while being detected in 11\% of episodes, after a mean of about 18\,s.
+The same stealthy configurations cost only 3--5\% in the 8\,s grid.
+What decides stealthy damage is exposure time rather than the rank order of damage and detection.
+
+The picture for $\ell_\infty$ attacks is the reverse.
+The innovation test flags 100\% of PGD episodes at $\epsilon\geq0.3$, within 0.04--1.2\,s, and 49\% at $\epsilon=0.2$; below $\epsilon=0.15$ PGD is detected in at most 18\% of episodes but is also harmless (success $\geq$\,0.99).
+A per-step $\ell_\infty$ perturbation is fresh noise at every step, which is precisely what an innovation test is built to catch, whereas a GPS ramp is smooth.
+For an attacker, the effective $\ell_\infty$ threat model is therefore either harmless or loud.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig5_detectability.pdf}
+\caption{Damage (fraction of clean return lost) against detection rate for every configuration and policy. Left: 8\,s main grid; right: 30\,s slow-ramp grid. The shaded band marks stealthy configurations ($\leq$\,20\% detected). In 30\,s, stealthy ramps cost up to about 50\% of clean return for every policy except SA-reg.}
+\label{fig:detect}
+\end{figure}
+
+\subsection{SA-reg robustness is largely insensitivity; ramp augmentation did not help}
+\label{sec:sareg}
+
+SA-reg retains at least 0.86 of its clean return under nearly every attack and even gains slightly under $\ell_\infty$ noise (retention above 1.0).
+But its clean success is 0.37\,$\pm$\,0.34 and its hover error is 0.10\,m, ten times vanilla's.
+A policy that largely ignores its inputs cannot be steered by them, but it also does not hover well; its high retention reflects a low baseline rather than protection of the mission.
+This matches the warning from CurAd's baselines that state-adversarial regularisation can trade task performance for apparent robustness \citep{panda2025curad}.
+
+Ramp augmentation, which trains on the evaluation spoofing distribution itself, did not buy robustness at this budget.
+Its retention gain on ramps over vanilla is $+0.05$ [$-0.12$, $0.20$], which is inconclusive; its clean success is 0.20 and its seed-to-seed spread is large.
+With 3M steps and half of training episodes spoofed, the policy did not learn the clean task reliably.
+A larger budget or a curriculum, as in CurAd, may change this.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig6_training.pdf}
+\caption{Training curves (episode return and success; mean over 5 seeds with bootstrap band). SA-reg and ramp augmentation learn the clean task less reliably under the shared 3M-step budget.}
+\label{fig:training}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Discussion}
+
+\paragraph{What this means for evaluating robust RL on robots.}
+Our results suggest that an $\ell_\infty$ evaluation can mislead in both directions for drone navigation.
+It can overstate risk, because perturbations inside common budgets do not hurt; and it can overstate protection, because a defence that improves $\ell_\infty$ robustness leaves the mission undefended against an attacker who controls a consistent bias.
+Evaluations of learned controllers should include physically parametrised attacks and report damage alongside a detector, as is standard in control-systems security \citep{mo2010fdi,khazraei2024blackbox}.
+
+\paragraph{Why learned policies cannot fix this from inside.}
+A GPS bias that grows more slowly than the drone's own speed and the filter's bandwidth is, from the policy's point of view, indistinguishable from a true displacement.
+A policy whose only position input is the GPS fix has no information with which to resist it.
+Protection has to come from independent information: absolute anchors \citep{park2026rigidshift}, cross-checks between drones \citep{bi2023detection}, multiple receivers, or inertial and visual odometry, rather than from smoothing the policy's response to its input.
+
+\paragraph{Limitations.}
+These results are preliminary.
+We study one task (hover), two drones, one simulator and five seeds per defence.
+Caps are scaled to the arena while rates are physical; in 30\,s at 2\,cm/s an offset reaches only about 0.56\,m, so the three caps never bind there.
+The detector checks own GPS only and uses noise we inject, so its absolute detection rates depend on that noise model; a neighbour-consistency check is future work.
+The defences were not re-tuned after training, so SA-reg and ramp augmentation in particular might do better with different settings.
+We did not evaluate certified defences, learned adversaries, or the CurAd and ARMOR methods.
+
+\paragraph{Future work.}
+Scaling to 3--4 drones and a formation or navigation task; a rate-constrained learned adversary; a neighbour-consistency detector to catch Byzantine liars; and a comparison against spoofing-aware training methods such as CurAd's curriculum.
+
+% ---------------------------------------------------------------------------
+\section{Conclusion}
+
+Standard $\ell_\infty$ defences give a learned two-drone swarm a small, measurable gain in retained return under realistic GPS spoofing, slightly larger than their gain under PGD, but they do not keep the mission intact: a single 0.2\,m step or 0.2\,m/s ramp on one drone defeats every policy we trained.
+The $\ell_\infty$ attacks that matter are easy to detect, while slow ramps that evade a $\chi^2$ innovation test remain damaging once they have tens of seconds to act, and one compromised drone degrades its neighbour.
+Robustness evaluations for learned UAV controllers should measure physically parametrised spoofing and detectability together.
+
+\paragraph{Reproducibility.}
+Code, configurations, per-episode results and figure scripts will be released with this paper. Every script has a \texttt{--smoke} mode; \texttt{scripts/aggregate.py} and \texttt{scripts/make\_figures.py} regenerate every number and figure in this paper from the evaluation outputs.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\end{document}
