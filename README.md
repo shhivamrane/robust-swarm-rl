@@ -146,7 +146,8 @@ RESEARCH.md, PLAN.md        original research plan and milestone log
   author = {Rane, Shivam},
   title  = {Does $\ell_\infty$ Robustness Protect Drone Swarms from Realistic {GPS} Spoofing? A Threat-Model Mismatch Study},
   year   = {2026},
-  note   = {Preprint}
+  note   = {Preprint},
+  url    = {https://github.com/shhivamrane/robust-swarm-rl}
 }
 ```
 
